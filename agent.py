@@ -39,8 +39,26 @@ logger.remove()
 logger.add(sys.stderr, level="INFO")
 
 
-# Newsletter content - this is the placeholder that gets injected into context
-NEWSLETTER_CONTENT = """
+def load_latest_newsletter() -> str:
+    """
+    Load the latest newsletter from data/latest_issue.md.
+    Falls back to placeholder content if file doesn't exist.
+    """
+    from pathlib import Path
+    
+    latest_issue_path = Path("data/latest_issue.md")
+    
+    if latest_issue_path.exists():
+        logger.info(f"Loading newsletter from {latest_issue_path}")
+        with open(latest_issue_path, "r", encoding="utf-8") as f:
+            return f.read()
+    else:
+        logger.warning(f"No newsletter found at {latest_issue_path}, using placeholder content")
+        return PLACEHOLDER_NEWSLETTER_CONTENT
+
+
+# Placeholder newsletter content (used if data/latest_issue.md doesn't exist)
+PLACEHOLDER_NEWSLETTER_CONTENT = """
 # Voice AI Space Newsletter - Current Issue
 
 ## Featured Article: Building Production-Ready Voice Agents
@@ -93,6 +111,9 @@ We'll dive deep into multi-modal agents—adding vision to voice conversations.
 *This newsletter represents the cutting edge of Voice AI development, blending 
 T-Bot's practical wisdom with deep technical insights.*
 """
+
+# Load newsletter content (auto-updates when generator.py runs)
+NEWSLETTER_CONTENT = load_latest_newsletter()
 
 
 async def create_agent(room_url: str, token: Optional[str] = None):

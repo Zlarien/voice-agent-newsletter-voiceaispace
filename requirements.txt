@@ -14,7 +14,11 @@ arxiv>=2.1.0
 huggingface-hub>=0.20.0
 
 # LLM providers for newsletter generation
+# Google Gemini (FREE tier, recommended - huge context window)
+google-generativeai>=0.3.0
+# Anthropic Claude (premium option)
 # anthropic already included above
+# OpenAI GPT-4 (premium option)
 openai>=1.12.0
 
 # Additional utilities

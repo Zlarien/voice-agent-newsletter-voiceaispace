@@ -51,3 +51,7 @@ htmlcov/
 tmp/
 temp/
 *.tmp
+
+# Data directory (but keep README)
+data/*
+!data/README.md

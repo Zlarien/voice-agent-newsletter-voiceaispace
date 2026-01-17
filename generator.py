@@ -15,7 +15,13 @@ from curator import ContentItem, ContentCategory
 # Load environment variables
 load_dotenv()
 
-# Try to import Anthropic, fallback to OpenAI
+# Try to import LLM providers
+try:
+    import google.generativeai as genai
+    GEMINI_AVAILABLE = True
+except ImportError:
+    GEMINI_AVAILABLE = False
+
 try:
     from anthropic import Anthropic
     ANTHROPIC_AVAILABLE = True
@@ -32,23 +38,39 @@ except ImportError:
 class NewsletterGenerator:
     """Generates newsletters from curated content using LLM."""
     
-    def __init__(self, llm_provider: str = "anthropic"):
+    # Default output directory for auto-bridge with agent.py
+    OUTPUT_DIR = Path("data")
+    LATEST_ISSUE_PATH = OUTPUT_DIR / "latest_issue.md"
+    
+    def __init__(self, llm_provider: str = "gemini"):
         """
         Initialize the generator.
         
         Args:
-            llm_provider: "anthropic" or "openai"
+            llm_provider: "gemini" (free, recommended), "anthropic", or "openai"
         """
         self.llm_provider = llm_provider
         
-        if llm_provider == "anthropic":
+        # Ensure output directory exists
+        self.OUTPUT_DIR.mkdir(exist_ok=True)
+        
+        if llm_provider == "gemini":
+            if not GEMINI_AVAILABLE:
+                raise ImportError("Google Generative AI library not installed. Run: pip install google-generativeai")
+            api_key = os.getenv("GEMINI_API_KEY")
+            if not api_key:
+                raise ValueError("GEMINI_API_KEY not found in environment")
+            genai.configure(api_key=api_key)
+            self.model = genai.GenerativeModel('gemini-1.5-flash')  # Free tier, huge context window
+        
+        elif llm_provider == "anthropic":
             if not ANTHROPIC_AVAILABLE:
                 raise ImportError("Anthropic library not installed. Run: pip install anthropic")
             api_key = os.getenv("ANTHROPIC_API_KEY")
             if not api_key:
                 raise ValueError("ANTHROPIC_API_KEY not found in environment")
             self.client = Anthropic(api_key=api_key)
-            self.model = "claude-3-5-sonnet-20241022"
+            self.model_name = "claude-3-5-sonnet-20241022"
         
         elif llm_provider == "openai":
             if not OPENAI_AVAILABLE:
@@ -57,7 +79,7 @@ class NewsletterGenerator:
             if not api_key:
                 raise ValueError("OPENAI_API_KEY not found in environment")
             self.client = OpenAI(api_key=api_key)
-            self.model = "gpt-4-turbo-preview"
+            self.model_name = "gpt-4-turbo-preview"
         
         else:
             raise ValueError(f"Unknown LLM provider: {llm_provider}")
@@ -159,9 +181,15 @@ Write the newsletter now."""
 Write a newsletter issue following the Shubham Saboo / Unwind AI style guide."""
 
         # Generate using appropriate provider
-        if self.llm_provider == "anthropic":
+        if self.llm_provider == "gemini":
+            # Gemini uses a simpler API
+            full_prompt = f"{system_prompt}\n\n{user_prompt}"
+            response = self.model.generate_content(full_prompt)
+            newsletter = response.text
+        
+        elif self.llm_provider == "anthropic":
             response = self.client.messages.create(
-                model=self.model,
+                model=self.model_name,
                 max_tokens=4096,
                 system=system_prompt,
                 messages=[
@@ -172,7 +200,7 @@ Write a newsletter issue following the Shubham Saboo / Unwind AI style guide."""
         
         elif self.llm_provider == "openai":
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.model_name,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt}
@@ -180,6 +208,9 @@ Write a newsletter issue following the Shubham Saboo / Unwind AI style guide."""
                 max_tokens=4096
             )
             newsletter = response.choices[0].message.content
+        
+        # Auto-save to latest_issue.md for agent.py to load
+        self.save_newsletter(newsletter, str(self.LATEST_ISSUE_PATH))
         
         return newsletter
     
@@ -268,9 +299,13 @@ Use this structure:
 
 Keep it concise, specific, and actionable. Use emojis as structural markers. Bold key insights."""
 
-        if self.llm_provider == "anthropic":
+        if self.llm_provider == "gemini":
+            response = self.model.generate_content(prompt)
+            section = response.text
+        
+        elif self.llm_provider == "anthropic":
             response = self.client.messages.create(
-                model=self.model,
+                model=self.model_name,
                 max_tokens=2048,
                 messages=[
                     {"role": "user", "content": prompt}
@@ -280,7 +315,7 @@ Keep it concise, specific, and actionable. Use emojis as structural markers. Bol
         
         elif self.llm_provider == "openai":
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.model_name,
                 messages=[
                     {"role": "user", "content": prompt}
                 ],
@@ -315,10 +350,14 @@ def main():
     """Example usage."""
     import sys
     
-    # Check for required environment variables
-    if not os.getenv("ANTHROPIC_API_KEY") and not os.getenv("OPENAI_API_KEY"):
+    # Check for required environment variables (prefer Gemini - it's free!)
+    if not os.getenv("GEMINI_API_KEY") and not os.getenv("ANTHROPIC_API_KEY") and not os.getenv("OPENAI_API_KEY"):
         print("Error: No LLM API key found.")
-        print("Set either ANTHROPIC_API_KEY or OPENAI_API_KEY in your .env file")
+        print("Set GEMINI_API_KEY (free, recommended), ANTHROPIC_API_KEY, or OPENAI_API_KEY in your .env file")
+        print("\nTo get a free Gemini API key:")
+        print("1. Visit https://makersuite.google.com/app/apikey")
+        print("2. Click 'Create API Key'")
+        print("3. Add to .env: GEMINI_API_KEY=your_key_here")
         sys.exit(1)
     
     # Example: Generate from sample content
@@ -341,8 +380,13 @@ def main():
         ),
     ]
     
-    # Initialize generator (prefers Anthropic if available)
-    provider = "anthropic" if os.getenv("ANTHROPIC_API_KEY") else "openai"
+    # Initialize generator (prefer Gemini - free tier with huge context window)
+    if os.getenv("GEMINI_API_KEY"):
+        provider = "gemini"
+    elif os.getenv("ANTHROPIC_API_KEY"):
+        provider = "anthropic"
+    else:
+        provider = "openai"
     generator = NewsletterGenerator(llm_provider=provider)
     
     print(f"Generating newsletter using {provider}...")
