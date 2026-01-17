@@ -13,6 +13,7 @@ import asyncio
 import os
 import sys
 from typing import Optional
+from pathlib import Path
 
 from dotenv import load_dotenv
 from loguru import logger
@@ -44,8 +45,6 @@ def load_latest_newsletter() -> str:
     Load the latest newsletter from data/latest_issue.md.
     Falls back to placeholder content if file doesn't exist.
     """
-    from pathlib import Path
-    
     latest_issue_path = Path("data/latest_issue.md")
     
     if latest_issue_path.exists():

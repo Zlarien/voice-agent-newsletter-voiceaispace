@@ -42,12 +42,18 @@ class NewsletterGenerator:
     OUTPUT_DIR = Path("data")
     LATEST_ISSUE_PATH = OUTPUT_DIR / "latest_issue.md"
     
-    def __init__(self, llm_provider: str = "gemini"):
+    # Model configurations
+    GEMINI_MODEL = 'gemini-1.5-flash'  # Free tier, huge context window
+    CLAUDE_MODEL = "claude-3-5-sonnet-20241022"
+    OPENAI_MODEL = "gpt-4-turbo-preview"
+    
+    def __init__(self, llm_provider: str = "gemini", model_name: Optional[str] = None):
         """
         Initialize the generator.
         
         Args:
             llm_provider: "gemini" (free, recommended), "anthropic", or "openai"
+            model_name: Optional custom model name (overrides defaults)
         """
         self.llm_provider = llm_provider
         
@@ -61,7 +67,8 @@ class NewsletterGenerator:
             if not api_key:
                 raise ValueError("GEMINI_API_KEY not found in environment")
             genai.configure(api_key=api_key)
-            self.model = genai.GenerativeModel('gemini-1.5-flash')  # Free tier, huge context window
+            model = model_name or self.GEMINI_MODEL
+            self.model = genai.GenerativeModel(model)
         
         elif llm_provider == "anthropic":
             if not ANTHROPIC_AVAILABLE:
@@ -70,7 +77,7 @@ class NewsletterGenerator:
             if not api_key:
                 raise ValueError("ANTHROPIC_API_KEY not found in environment")
             self.client = Anthropic(api_key=api_key)
-            self.model_name = "claude-3-5-sonnet-20241022"
+            self.model_name = model_name or self.CLAUDE_MODEL
         
         elif llm_provider == "openai":
             if not OPENAI_AVAILABLE:
@@ -79,7 +86,7 @@ class NewsletterGenerator:
             if not api_key:
                 raise ValueError("OPENAI_API_KEY not found in environment")
             self.client = OpenAI(api_key=api_key)
-            self.model_name = "gpt-4-turbo-preview"
+            self.model_name = model_name or self.OPENAI_MODEL
         
         else:
             raise ValueError(f"Unknown LLM provider: {llm_provider}")
@@ -181,36 +188,45 @@ Write the newsletter now."""
 Write a newsletter issue following the Shubham Saboo / Unwind AI style guide."""
 
         # Generate using appropriate provider
-        if self.llm_provider == "gemini":
-            # Gemini uses a simpler API
-            full_prompt = f"{system_prompt}\n\n{user_prompt}"
-            response = self.model.generate_content(full_prompt)
-            newsletter = response.text
+        try:
+            if self.llm_provider == "gemini":
+                # Gemini uses a simpler API
+                full_prompt = f"{system_prompt}\n\n{user_prompt}"
+                response = self.model.generate_content(full_prompt)
+                newsletter = response.text
+            
+            elif self.llm_provider == "anthropic":
+                response = self.client.messages.create(
+                    model=self.model_name,
+                    max_tokens=4096,
+                    system=system_prompt,
+                    messages=[
+                        {"role": "user", "content": user_prompt}
+                    ]
+                )
+                newsletter = response.content[0].text
+            
+            elif self.llm_provider == "openai":
+                response = self.client.chat.completions.create(
+                    model=self.model_name,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt}
+                    ],
+                    max_tokens=4096
+                )
+                newsletter = response.choices[0].message.content
         
-        elif self.llm_provider == "anthropic":
-            response = self.client.messages.create(
-                model=self.model_name,
-                max_tokens=4096,
-                system=system_prompt,
-                messages=[
-                    {"role": "user", "content": user_prompt}
-                ]
-            )
-            newsletter = response.content[0].text
-        
-        elif self.llm_provider == "openai":
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                max_tokens=4096
-            )
-            newsletter = response.choices[0].message.content
+        except Exception as e:
+            raise RuntimeError(f"Error generating newsletter with {self.llm_provider}: {str(e)}") from e
         
         # Auto-save to latest_issue.md for agent.py to load
-        self.save_newsletter(newsletter, str(self.LATEST_ISSUE_PATH))
+        try:
+            self.save_newsletter(newsletter, str(self.LATEST_ISSUE_PATH))
+        except Exception as e:
+            # Log warning but don't fail if save fails
+            import logging
+            logging.warning(f"Failed to save newsletter to {self.LATEST_ISSUE_PATH}: {e}")
         
         return newsletter
     
@@ -299,29 +315,33 @@ Use this structure:
 
 Keep it concise, specific, and actionable. Use emojis as structural markers. Bold key insights."""
 
-        if self.llm_provider == "gemini":
-            response = self.model.generate_content(prompt)
-            section = response.text
+        try:
+            if self.llm_provider == "gemini":
+                response = self.model.generate_content(prompt)
+                section = response.text
+            
+            elif self.llm_provider == "anthropic":
+                response = self.client.messages.create(
+                    model=self.model_name,
+                    max_tokens=2048,
+                    messages=[
+                        {"role": "user", "content": prompt}
+                    ]
+                )
+                section = response.content[0].text
+            
+            elif self.llm_provider == "openai":
+                response = self.client.chat.completions.create(
+                    model=self.model_name,
+                    messages=[
+                        {"role": "user", "content": prompt}
+                    ],
+                    max_tokens=2048
+                )
+                section = response.choices[0].message.content
         
-        elif self.llm_provider == "anthropic":
-            response = self.client.messages.create(
-                model=self.model_name,
-                max_tokens=2048,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ]
-            )
-            section = response.content[0].text
-        
-        elif self.llm_provider == "openai":
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                max_tokens=2048
-            )
-            section = response.choices[0].message.content
+        except Exception as e:
+            raise RuntimeError(f"Error generating section with {self.llm_provider}: {str(e)}") from e
         
         return section
     
