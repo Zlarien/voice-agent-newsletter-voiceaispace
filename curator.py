@@ -343,6 +343,6 @@ def export_to_csv(items: List[ContentItem], filepath: str):
         writer.writeheader()
         
         for item in items:
-            row = item.to_dict()
+            row = item.to_dict().copy()  # Create a copy to avoid modifying original
             row["tags"] = ", ".join(row["tags"])
             writer.writerow(row)

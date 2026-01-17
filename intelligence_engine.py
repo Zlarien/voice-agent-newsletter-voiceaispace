@@ -119,7 +119,7 @@ class SourceAggregator:
                         
                         if last_modified.replace(tzinfo=None) < cutoff_date:
                             continue
-                    except:
+                    except (TypeError, ValueError, AttributeError):
                         # If we can't parse the date, include it anyway
                         last_modified = datetime.now()
                     
@@ -163,7 +163,7 @@ class SourceAggregator:
                             pub_date = datetime(*entry.updated_parsed[:6])
                         else:
                             pub_date = datetime.now()
-                    except:
+                    except (TypeError, ValueError):
                         pub_date = datetime.now()
                     
                     # Check date range
