@@ -18,7 +18,9 @@ Together, they form a complete pipeline: **Aggregate → Curate → Generate →
 
 A conversational agent that embodies the Voice AI Space tone—blending **T-Bot's humble authenticity** with **Shubham Saboo's technical density**.
 
-**Stack:**
+**Two Implementations Available:**
+
+#### A. Original Agent (`agent.py`) - Claude-based
 - **WebRTC Transport**: [Daily.co](https://daily.co) - Low-latency audio streaming
 - **Speech-to-Text**: [Deepgram Nova-2](https://deepgram.com) - Real-time transcription
 - **LLM**: [Claude 3.5 Sonnet](https://anthropic.com) - Conversational intelligence
@@ -35,6 +37,50 @@ Cartesia TTS → Audio Output (WebRTC)
 ```bash
 python agent.py
 ```
+
+#### B. Enhanced Newsletter Agent (`voice_newsletter_agent.py`) - OpenAI-based
+An enhanced version adapted from voice-resume-agent pattern, optimized for Voice AI newsletter discussions.
+
+**Features:**
+- **LLM**: OpenAI GPT-4o-mini (fast and cost-effective)
+- **Enhanced Logging**: DEBUG-level logs for complete pipeline visibility
+- **Optimized VAD**: Fine-tuned Voice Activity Detection parameters
+- **Structured Prompting**: Focused on Voice AI trends and technologies
+- **Audio Generation**: Framework for generating podcast-style newsletter audio files
+
+**Stack:**
+- **STT**: Deepgram Nova-3 (English, smart formatting)
+- **TTS**: Cartesia Sonic 2024
+- **LLM**: OpenAI GPT-4o-mini
+- **Transport**: Daily.co WebRTC
+
+**Pipeline:**
+```
+Audio Input → STT (Nova-3) → Context Aggregator → 
+OpenAI LLM → TTS (Sonic) → Audio Output
+```
+
+**Key Differences from Original:**
+- Uses OpenAI instead of Claude (more cost-effective)
+- Detailed DEBUG logging at every pipeline stage
+- Optimized for Voice AI technical discussions
+- Can answer specific questions about STT, TTS, latency, architecture
+- Framework for generating downloadable audio newsletters
+
+**Usage:**
+```bash
+# Interactive voice agent
+python voice_newsletter_agent.py
+
+# Generate audio newsletter file (coming soon)
+# python voice_newsletter_agent.py --generate-audio
+```
+
+**Example Interactions:**
+- "What are the latest trends in Speech-to-Text?"
+- "Tell me about Cartesia Sonic's latency advantages"
+- "How do I optimize voice agent latency?"
+- "What's new with Deepgram Nova-3?"
 
 ### 2. Intelligence Engine 🔍
 

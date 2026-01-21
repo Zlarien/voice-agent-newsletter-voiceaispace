@@ -1,5 +1,5 @@
 # Pipecat core framework for voice agent
-pipecat-ai[daily,deepgram,anthropic,cartesia]>=0.0.40
+pipecat-ai[daily,deepgram,anthropic,cartesia,openai]>=0.0.40
 
 # Individual service dependencies
 daily-python>=0.10.1
