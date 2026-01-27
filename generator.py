@@ -1,12 +1,22 @@
 """
-Voice AI Newsletter Generator
+Voice AI Newsletter Generator - Enhanced Edition
 Uses LLM to draft newsletters following the Shubham Saboo / Unwind AI style.
+
+Features:
+- Multiple output templates (newsletter, tweet thread, email, podcast script)
+- Audio generation via Cartesia or ElevenLabs TTS
+- Multi-language support (EN/FR)
+- Batch generation for different formats
 """
 
 import os
-from typing import List, Dict, Any, Optional
+import io
+import json
+from typing import List, Dict, Any, Optional, Literal
 from datetime import datetime
 from pathlib import Path
+from dataclasses import dataclass
+from enum import Enum
 
 from dotenv import load_dotenv
 
@@ -14,6 +24,87 @@ from curator import ContentItem, ContentCategory
 
 # Load environment variables
 load_dotenv()
+
+
+# ============================================================
+# OUTPUT TEMPLATES
+# ============================================================
+
+class OutputFormat(Enum):
+    """Available output formats for generated content."""
+    NEWSLETTER = "newsletter"      # Full newsletter (Unwind AI style)
+    DAILY_UNWIND = "daily_unwind"  # Daily Unwind exact format (Shubham Saboo)
+    TWEET_THREAD = "tweet_thread"  # Twitter/X thread (5-10 tweets)
+    EMAIL_DIGEST = "email_digest"  # Short email summary
+    PODCAST_SCRIPT = "podcast_script"  # Audio-ready script
+    LINKEDIN_POST = "linkedin_post"  # LinkedIn long-form post
+    EXECUTIVE_BRIEF = "executive_brief"  # C-level summary
+
+
+@dataclass
+class GenerationConfig:
+    """Configuration for content generation."""
+    format: OutputFormat = OutputFormat.NEWSLETTER
+    language: str = "en"  # "en" or "fr"
+    length: str = "medium"  # "short", "medium", "long"
+    tone: str = "builder"  # "builder", "analyst", "casual"
+    include_code: bool = True
+    include_metrics: bool = True
+    focus_area: Optional[str] = None
+
+
+# Template prompts for each format
+TEMPLATES = {
+    OutputFormat.NEWSLETTER: {
+        "system": """You are a newsletter writer for "Voice AI Space" following Shubham Saboo / Unwind AI style.
+
+## SHUBHAM SABOO STYLE MASTERY:
+
+### Hook Engineering (Pattern Interrupt + Specificity + Authority):
+BAD: "How to build voice agents"
+GOOD: "Voice agents are too slow. Here is the 150ms budget nobody talks about."
+
+### The Unwind Flow:
+🎯 The Problem → 💡 The Insight → 🛠️ The Solution → 📦 The Blueprint → 🎁 The Takeaway
+
+### Non-Negotiable Rules:
+1. Follow the Unwind Flow exactly (Problem → Insight → Solution → Blueprint → Takeaway)
+2. Every paragraph MAX 3 lines
+3. Bold the key insight in each section
+4. Use specific numbers and version numbers
+5. Include actionable takeaways
+6. Write like a builder talking to builders
+
+{style_guide}""",
+
+        "user": """Here's curated content to synthesize:
+
+{content}
+
+Write a newsletter issue ({length_guidance}) following Unwind AI style.
+{focus_area}
+
+Include:
+- Punchy opening hook (pattern interrupt)
+- The Unwind Flow: Problem → Insight → Solution → Blueprint → Takeaway  
+- Key developments with specific numbers and metrics
+- Builder-focused takeaways (actionable)
+- What to watch next week
+
+Focus on Voice AI: STT, TTS, voice agents, conversational AI, latency optimization."""
+    }
+}
+
+LENGTH_GUIDANCE = {
+    "short": "800-1200 words, focus on top 3-5 items, concise Quick Bites",
+    "medium": "1500-2000 words, cover 5-8 key items, full Daily Unwind structure",
+    "long": "2000-2500 words, comprehensive coverage of 8-12 items, detailed Key Highlights"
+}
+
+
+# ============================================================
+# LLM PROVIDERS
+# ============================================================
 
 # Try to import LLM providers
 try:
@@ -35,16 +126,142 @@ except ImportError:
     OPENAI_AVAILABLE = False
 
 
+# ============================================================
+# AUDIO GENERATION
+# ============================================================
+
+try:
+    import httpx
+    HTTPX_AVAILABLE = True
+except ImportError:
+    HTTPX_AVAILABLE = False
+
+
+class AudioGenerator:
+    """Generate audio from text using TTS APIs."""
+    
+    def __init__(self, provider: str = "cartesia"):
+        """
+        Initialize audio generator.
+        
+        Args:
+            provider: "cartesia" or "elevenlabs"
+        """
+        self.provider = provider
+        
+        if provider == "cartesia":
+            self.api_key = os.getenv("CARTESIA_API_KEY")
+            self.voice_id = os.getenv("CARTESIA_VOICE_ID", "79a125e8-cd45-4c13-8a67-188112f4dd22")
+            self.api_url = "https://api.cartesia.ai/tts/bytes"
+        elif provider == "elevenlabs":
+            self.api_key = os.getenv("ELEVENLABS_API_KEY")
+            self.voice_id = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")  # Default: Rachel
+            self.api_url = f"https://api.elevenlabs.io/v1/text-to-speech/{self.voice_id}"
+        else:
+            raise ValueError(f"Unknown TTS provider: {provider}")
+        
+        if not self.api_key:
+            raise ValueError(f"{provider.upper()}_API_KEY not found in environment")
+    
+    def generate(self, text: str, output_path: str, voice_id: Optional[str] = None) -> str:
+        """
+        Generate audio file from text.
+        
+        Args:
+            text: Text to synthesize
+            output_path: Where to save the audio file
+            voice_id: Optional voice ID override
+            
+        Returns:
+            Path to generated audio file
+        """
+        if not HTTPX_AVAILABLE:
+            raise ImportError("httpx not available. Install with: pip install httpx")
+        
+        voice = voice_id or self.voice_id
+        
+        if self.provider == "cartesia":
+            return self._generate_cartesia(text, output_path, voice)
+        elif self.provider == "elevenlabs":
+            return self._generate_elevenlabs(text, output_path, voice)
+    
+    def _generate_cartesia(self, text: str, output_path: str, voice_id: str) -> str:
+        """Generate audio using Cartesia API."""
+        headers = {
+            "X-API-Key": self.api_key,
+            "Cartesia-Version": "2024-06-10",
+            "Content-Type": "application/json"
+        }
+        
+        payload = {
+            "model_id": "sonic-english",
+            "transcript": text,
+            "voice": {
+                "mode": "id",
+                "id": voice_id
+            },
+            "output_format": {
+                "container": "mp3",
+                "encoding": "mp3",
+                "sample_rate": 44100
+            }
+        }
+        
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(self.api_url, json=payload, headers=headers)
+            response.raise_for_status()
+            
+            # Save audio bytes
+            Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, "wb") as f:
+                f.write(response.content)
+        
+        return output_path
+    
+    def _generate_elevenlabs(self, text: str, output_path: str, voice_id: str) -> str:
+        """Generate audio using ElevenLabs API."""
+        headers = {
+            "xi-api-key": self.api_key,
+            "Content-Type": "application/json"
+        }
+        
+        payload = {
+            "text": text,
+            "model_id": "eleven_turbo_v2_5",
+            "voice_settings": {
+                "stability": 0.5,
+                "similarity_boost": 0.75
+            }
+        }
+        
+        url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+        
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(url, json=payload, headers=headers)
+            response.raise_for_status()
+            
+            # Save audio bytes
+            Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, "wb") as f:
+                f.write(response.content)
+        
+        return output_path
+
+
+# ============================================================
+# NEWSLETTER GENERATOR
+# ============================================================
+
 class NewsletterGenerator:
-    """Generates newsletters from curated content using LLM."""
+    """Generates newsletters and multi-format content from curated content using LLM."""
     
     # Default output directory for auto-bridge with agent.py
     OUTPUT_DIR = Path("data")
     LATEST_ISSUE_PATH = OUTPUT_DIR / "latest_issue.md"
     
     # Model configurations
-    GEMINI_MODEL = 'gemini-1.5-flash'  # Free tier, huge context window
-    CLAUDE_MODEL = "claude-3-5-sonnet-20241022"
+    GEMINI_MODEL = 'gemini-2.0-flash'  # Free tier, huge context window
+    CLAUDE_MODEL = "claude-sonnet-4-20250514"
     OPENAI_MODEL = "gpt-4-turbo-preview"
     
     def __init__(self, llm_provider: str = "gemini", model_name: Optional[str] = None):
@@ -93,6 +310,9 @@ class NewsletterGenerator:
         
         # Load style guide
         self.style_guide = self._load_style_guide()
+        
+        # Audio generator (lazy init)
+        self._audio_generator = None
     
     def _load_style_guide(self) -> str:
         """Load the style.md file."""
@@ -131,80 +351,22 @@ class NewsletterGenerator:
         
         return formatted
     
-    def generate_newsletter(
-        self,
-        items: List[ContentItem],
-        focus_area: Optional[str] = None,
-        length: str = "medium"
-    ) -> str:
-        """
-        Generate a newsletter from curated content.
-        
-        Args:
-            items: List of curated content items
-            focus_area: Optional focus area (e.g., "latency optimization", "new tools")
-            length: "short" (500 words), "medium" (1000 words), or "long" (1500+ words)
-            
-        Returns:
-            Generated newsletter content
-        """
-        
-        # Prepare the content
-        content_formatted = self._format_content_for_llm(items)
-        
-        # Prepare the prompt
-        length_guidance = {
-            "short": "500-700 words, focus on top 3-5 items",
-            "medium": "1000-1200 words, cover 5-8 key items",
-            "long": "1500-2000 words, comprehensive coverage of 8-12 items"
-        }
-        
-        system_prompt = f"""You are a newsletter writer for "Voice AI Space" following the Shubham Saboo / Unwind AI style.
-
-STYLE GUIDE:
-{self.style_guide}
-
-YOUR TASK:
-Write a newsletter issue synthesizing the curated content below. 
-
-KEY REQUIREMENTS:
-1. Follow the Unwind AI blueprint exactly (Hook → Problem → Insight → Solution → Blueprint → Takeaway)
-2. Use emojis as structural markers (🎯, 💡, 🛠️, 📦, etc.)
-3. Keep paragraphs to 2-3 lines maximum
-4. Bold key insights
-5. Be specific with metrics and version numbers
-6. Include actionable takeaways
-7. Write like a builder talking to builders
-8. Target length: {length_guidance.get(length, length_guidance['medium'])}
-
-{"FOCUS AREA: " + focus_area if focus_area else "FOCUS: Synthesize the most important patterns and insights across all content"}
-
-Write the newsletter now."""
-
-        user_prompt = f"""Here's the curated content to synthesize:
-
-{content_formatted}
-
-Write a newsletter issue following the Shubham Saboo / Unwind AI style guide."""
-
-        # Generate using appropriate provider
+    def _call_llm(self, system_prompt: str, user_prompt: str, max_tokens: int = 4096) -> str:
+        """Call the configured LLM provider."""
         try:
             if self.llm_provider == "gemini":
-                # Gemini uses a simpler API
                 full_prompt = f"{system_prompt}\n\n{user_prompt}"
                 response = self.model.generate_content(full_prompt)
-                newsletter = response.text
+                return response.text
             
             elif self.llm_provider == "anthropic":
                 response = self.client.messages.create(
                     model=self.model_name,
-                    max_tokens=4096,
+                    max_tokens=max_tokens,
                     system=system_prompt,
-                    messages=[
-                        {"role": "user", "content": user_prompt}
-                    ]
+                    messages=[{"role": "user", "content": user_prompt}]
                 )
-                newsletter = response.content[0].text
+                return response.content[0].text
             
             elif self.llm_provider == "openai":
                 response = self.client.chat.completions.create(
@@ -213,22 +375,244 @@ Write a newsletter issue following the Shubham Saboo / Unwind AI style guide."""
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt}
                     ],
-                    max_tokens=4096
+                    max_tokens=max_tokens
                 )
-                newsletter = response.choices[0].message.content
+                return response.choices[0].message.content
         
         except Exception as e:
-            raise RuntimeError(f"Error generating newsletter with {self.llm_provider}: {str(e)}") from e
+            raise RuntimeError(f"Error calling {self.llm_provider}: {str(e)}") from e
+    
+    def generate(
+        self,
+        items: List[ContentItem],
+        config: Optional[GenerationConfig] = None
+    ) -> str:
+        """
+        Generate content in the specified format.
         
-        # Auto-save to latest_issue.md for agent.py to load
-        try:
-            self.save_newsletter(newsletter, str(self.LATEST_ISSUE_PATH))
-        except Exception as e:
-            # Log warning but don't fail if save fails
-            import logging
-            logging.warning(f"Failed to save newsletter to {self.LATEST_ISSUE_PATH}: {e}")
+        Args:
+            items: List of curated content items
+            config: Generation configuration (defaults to newsletter)
+            
+        Returns:
+            Generated content string
+        """
+        config = config or GenerationConfig()
         
-        return newsletter
+        # Get template for format
+        template = TEMPLATES.get(config.format, TEMPLATES[OutputFormat.NEWSLETTER])
+        
+        # Prepare prompts
+        content_formatted = self._format_content_for_llm(items)
+        
+        system_prompt = template["system"].format(
+            style_guide=self.style_guide if config.format == OutputFormat.NEWSLETTER else ""
+        )
+        
+        user_prompt = template["user"].format(
+            content=content_formatted,
+            length=config.length,
+            length_guidance=LENGTH_GUIDANCE.get(config.length, LENGTH_GUIDANCE["medium"]),
+            focus_area=f"Focus on: {config.focus_area}" if config.focus_area else ""
+        )
+        
+        # Add language instruction if not English
+        if config.language == "fr":
+            user_prompt += "\n\nIMPORTANT: Write the entire response in French."
+        
+        # Generate content
+        content = self._call_llm(system_prompt, user_prompt)
+        
+        # Auto-save newsletter formats to latest_issue.md
+        if config.format in (OutputFormat.NEWSLETTER, OutputFormat.DAILY_UNWIND):
+            try:
+                self.save_content(content, str(self.LATEST_ISSUE_PATH))
+            except Exception as e:
+                import logging
+                logging.warning(f"Failed to save newsletter: {e}")
+        
+        return content
+    
+    def generate_newsletter(
+        self,
+        items: List[ContentItem],
+        focus_area: Optional[str] = None,
+        length: str = "medium"
+    ) -> str:
+        """
+        Generate a newsletter from curated content (backward compatible).
+        
+        Args:
+            items: List of curated content items
+            focus_area: Optional focus area
+            length: "short", "medium", or "long"
+            
+        Returns:
+            Generated newsletter content
+        """
+        config = GenerationConfig(
+            format=OutputFormat.NEWSLETTER,
+            length=length,
+            focus_area=focus_area
+        )
+        return self.generate(items, config)
+    
+    def generate_daily_unwind(
+        self,
+        items: List[ContentItem],
+        focus_area: Optional[str] = None,
+        length: str = "medium",
+        save_to_latest: bool = True
+    ) -> str:
+        """
+        Generate a Daily Unwind style newsletter (Shubham Saboo exact format).
+        
+        This format includes:
+        - Top 5 Highlights
+        - Latest Developments with Key Highlights
+        - Quick Bites
+        - Tools of the Trade
+        - Hot Takes
+        
+        Args:
+            items: List of curated content items
+            focus_area: Optional focus area (e.g., "STT latency", "voice agents")
+            length: "short", "medium", or "long"
+            save_to_latest: Whether to save to data/latest_issue.md
+            
+        Returns:
+            Generated newsletter content in Daily Unwind format
+        """
+        config = GenerationConfig(
+            format=OutputFormat.DAILY_UNWIND,
+            length=length,
+            focus_area=focus_area
+        )
+        content = self.generate(items, config)
+        
+        # Auto-save to latest_issue.md if requested
+        if save_to_latest:
+            try:
+                self.save_content(content, str(self.LATEST_ISSUE_PATH))
+            except Exception as e:
+                import logging
+                logging.warning(f"Failed to save Daily Unwind newsletter: {e}")
+        
+        return content
+    
+    def generate_multi_format(
+        self,
+        items: List[ContentItem],
+        formats: List[OutputFormat] = None,
+        language: str = "en"
+    ) -> Dict[OutputFormat, str]:
+        """
+        Generate content in multiple formats at once.
+        
+        Args:
+            items: List of curated content items
+            formats: List of formats to generate (defaults to all)
+            language: Output language
+            
+        Returns:
+            Dict mapping format to generated content
+        """
+        if formats is None:
+            formats = [OutputFormat.NEWSLETTER, OutputFormat.TWEET_THREAD, OutputFormat.PODCAST_SCRIPT]
+        
+        results = {}
+        for fmt in formats:
+            config = GenerationConfig(format=fmt, language=language)
+            results[fmt] = self.generate(items, config)
+        
+        return results
+    
+    def generate_audio(
+        self,
+        text: str,
+        output_path: Optional[str] = None,
+        provider: str = "cartesia"
+    ) -> str:
+        """
+        Generate audio file from text.
+        
+        Args:
+            text: Text to synthesize (use podcast script for best results)
+            output_path: Where to save audio (default: data/newsletter_audio_{timestamp}.mp3)
+            provider: "cartesia" or "elevenlabs"
+            
+        Returns:
+            Path to generated audio file
+        """
+        if output_path is None:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_path = f"data/newsletter_audio_{timestamp}.mp3"
+        
+        # Initialize audio generator if needed
+        if self._audio_generator is None or self._audio_generator.provider != provider:
+            self._audio_generator = AudioGenerator(provider)
+        
+        return self._audio_generator.generate(text, output_path)
+    
+    def generate_podcast(
+        self,
+        items: List[ContentItem],
+        output_audio: bool = True,
+        provider: str = "cartesia",
+        language: str = "en"
+    ) -> Dict[str, str]:
+        """
+        Generate podcast script and optionally audio.
+        
+        Args:
+            items: Curated content items
+            output_audio: Whether to generate audio file
+            provider: TTS provider
+            language: Output language
+            
+        Returns:
+            Dict with "script" and optionally "audio_path" keys
+        """
+        # Generate script
+        config = GenerationConfig(
+            format=OutputFormat.PODCAST_SCRIPT,
+            language=language
+        )
+        script = self.generate(items, config)
+        
+        result = {"script": script}
+        
+        # Generate audio if requested
+        if output_audio:
+            try:
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                audio_path = f"data/podcast_{timestamp}.mp3"
+                
+                # Clean script for TTS (remove timestamps and brackets)
+                clean_script = self._clean_script_for_tts(script)
+                
+                result["audio_path"] = self.generate_audio(clean_script, audio_path, provider)
+            except Exception as e:
+                result["audio_error"] = str(e)
+        
+        return result
+    
+    def _clean_script_for_tts(self, script: str) -> str:
+        """Clean podcast script for TTS (remove timestamps, brackets, etc.)."""
+        import re
+        
+        # Remove timestamp markers like [0:00]
+        cleaned = re.sub(r'\[\d+:\d+\]', '', script)
+        
+        # Remove pronunciation guides but keep the word
+        # [dee-pee-gram] Deepgram -> Deepgram
+        cleaned = re.sub(r'\[[\w-]+\]\s*', '', cleaned)
+        
+        # Clean up extra whitespace
+        cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+        cleaned = cleaned.strip()
+        
+        return cleaned
     
     def generate_section(
         self,
@@ -315,42 +699,14 @@ Use this structure:
 
 Keep it concise, specific, and actionable. Use emojis as structural markers. Bold key insights."""
 
-        try:
-            if self.llm_provider == "gemini":
-                response = self.model.generate_content(prompt)
-                section = response.text
-            
-            elif self.llm_provider == "anthropic":
-                response = self.client.messages.create(
-                    model=self.model_name,
-                    max_tokens=2048,
-                    messages=[
-                        {"role": "user", "content": prompt}
-                    ]
-                )
-                section = response.content[0].text
-            
-            elif self.llm_provider == "openai":
-                response = self.client.chat.completions.create(
-                    model=self.model_name,
-                    messages=[
-                        {"role": "user", "content": prompt}
-                    ],
-                    max_tokens=2048
-                )
-                section = response.choices[0].message.content
-        
-        except Exception as e:
-            raise RuntimeError(f"Error generating section with {self.llm_provider}: {str(e)}") from e
-        
-        return section
+        return self._call_llm("", prompt, max_tokens=2048)
     
-    def save_newsletter(self, content: str, filepath: Optional[str] = None) -> str:
+    def save_content(self, content: str, filepath: Optional[str] = None) -> str:
         """
-        Save newsletter to file.
+        Save content to file.
         
         Args:
-            content: Newsletter content
+            content: Content to save
             filepath: Optional custom filepath
             
         Returns:
@@ -360,70 +716,163 @@ Keep it concise, specific, and actionable. Use emojis as structural markers. Bol
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             filepath = f"newsletter_{timestamp}.md"
         
+        Path(filepath).parent.mkdir(parents=True, exist_ok=True)
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(content)
         
         return filepath
+    
+    # Backward compatibility alias
+    save_newsletter = save_content
 
+
+# ============================================================
+# CLI INTERFACE
+# ============================================================
 
 def main():
-    """Example usage."""
+    """CLI interface for the generator."""
     import sys
+    import argparse
     
-    # Check for required environment variables (prefer Gemini - it's free!)
-    if not os.getenv("GEMINI_API_KEY") and not os.getenv("ANTHROPIC_API_KEY") and not os.getenv("OPENAI_API_KEY"):
+    parser = argparse.ArgumentParser(description="Voice AI Newsletter Generator")
+    parser.add_argument("--format", "-f", 
+                       choices=["newsletter", "daily_unwind", "tweet", "email", "podcast", "linkedin", "brief"],
+                       default="newsletter",
+                       help="Output format (daily_unwind = Shubham Saboo exact style)")
+    parser.add_argument("--provider", "-p",
+                       choices=["gemini", "anthropic", "openai"],
+                       default="gemini",
+                       help="LLM provider")
+    parser.add_argument("--length", "-l",
+                       choices=["short", "medium", "long"],
+                       default="medium",
+                       help="Content length")
+    parser.add_argument("--language", 
+                       choices=["en", "fr"],
+                       default="en",
+                       help="Output language")
+    parser.add_argument("--audio", "-a",
+                       action="store_true",
+                       help="Generate audio (for podcast format)")
+    parser.add_argument("--audio-provider",
+                       choices=["cartesia", "elevenlabs"],
+                       default="cartesia",
+                       help="TTS provider for audio")
+    parser.add_argument("--output", "-o",
+                       help="Output file path")
+    
+    args = parser.parse_args()
+    
+    # Map format arg to enum
+    format_map = {
+        "newsletter": OutputFormat.NEWSLETTER,
+        "daily_unwind": OutputFormat.DAILY_UNWIND,
+        "tweet": OutputFormat.TWEET_THREAD,
+        "email": OutputFormat.EMAIL_DIGEST,
+        "podcast": OutputFormat.PODCAST_SCRIPT,
+        "linkedin": OutputFormat.LINKEDIN_POST,
+        "brief": OutputFormat.EXECUTIVE_BRIEF
+    }
+    
+    # Check for required environment variables
+    if not any([os.getenv("GEMINI_API_KEY"), os.getenv("ANTHROPIC_API_KEY"), os.getenv("OPENAI_API_KEY")]):
         print("Error: No LLM API key found.")
-        print("Set GEMINI_API_KEY (free, recommended), ANTHROPIC_API_KEY, or OPENAI_API_KEY in your .env file")
-        print("\nTo get a free Gemini API key:")
-        print("1. Visit https://makersuite.google.com/app/apikey")
-        print("2. Click 'Create API Key'")
-        print("3. Add to .env: GEMINI_API_KEY=your_key_here")
+        print("Set GEMINI_API_KEY (free, recommended), ANTHROPIC_API_KEY, or OPENAI_API_KEY")
         sys.exit(1)
     
-    # Example: Generate from sample content
+    # Sample content for demo (richer examples for better testing)
     sample_items = [
         ContentItem(
-            title="Cartesia Releases Sonic 3: Ultra-Low Latency TTS",
-            url="https://example.com/cartesia-sonic-3",
+            title="Deepgram Raises $130M at $1.3B Valuation",
+            url="https://techcrunch.com/deepgram-series-c",
             source="TechCrunch",
             published_date=datetime.now(),
-            summary="New TTS model achieves 120ms first-byte latency, setting new industry standard for real-time voice applications.",
-            tags=["tts", "latency", "cartesia"]
+            summary="Voice AI leader Deepgram raises massive Series C, signaling market maturity. 1,300+ enterprise customers including AWS and NASA. Acquired OfOne for drive-thru automation.",
+            tags=["funding", "stt", "deepgram", "enterprise"]
         ),
         ContentItem(
-            title="Building Production Voice Agents: A Complete Guide",
-            url="https://example.com/voice-agents-guide",
-            source="ArXiv",
+            title="ElevenLabs Scribe v2: Sub-150ms STT with 90+ Languages",
+            url="https://elevenlabs.io/scribe-v2",
+            source="ElevenLabs Blog",
             published_date=datetime.now(),
-            summary="Comprehensive analysis of voice agent architectures with benchmarks across multiple stacks.",
-            tags=["voice agent", "architecture", "production"]
+            summary="New speech-to-text model achieves sub-150ms latency (faster than human blink). Features negative latency prediction, voice activity detection, and supports 90+ languages including 11 Indian languages.",
+            tags=["stt", "latency", "elevenlabs", "multilingual"]
+        ),
+        ContentItem(
+            title="Cartesia Sonic-3: Emotional TTS Under 100ms",
+            url="https://cartesia.ai/sonic-3",
+            source="Cartesia Blog",
+            published_date=datetime.now(),
+            summary="Latest TTS model adds emotional expression (laughter, tone shifts) while maintaining sub-100ms latency. State Space Model architecture. 42 languages, 10-second voice cloning.",
+            tags=["tts", "latency", "cartesia", "emotional-ai"]
+        ),
+        ContentItem(
+            title="Pipecat 0.5: Open-Source Voice Agent Framework",
+            url="https://github.com/pipecat-ai/pipecat",
+            source="GitHub",
+            published_date=datetime.now(),
+            summary="Frame-based streaming pipeline for building voice agents. Supports Deepgram, ElevenLabs, Cartesia, Claude, GPT-4. Daily.co WebRTC transport included.",
+            tags=["framework", "open-source", "voice-agents", "pipecat"]
+        ),
+        ContentItem(
+            title="OpenAI Realtime API: GA with MCP Support",
+            url="https://platform.openai.com/docs/guides/realtime",
+            source="OpenAI",
+            published_date=datetime.now(),
+            summary="OpenAI's realtime voice API now in general availability. Supports Model Context Protocol (MCP), SIP telephony integration, and image inputs in voice conversations.",
+            tags=["openai", "realtime", "api", "mcp"]
+        ),
+        ContentItem(
+            title="Bolna Raises $6.3M: 13,200% Call Volume Growth",
+            url="https://techcrunch.com/bolna-seed",
+            source="TechCrunch",
+            published_date=datetime.now(),
+            summary="Bengaluru voice agent startup raises $6.3M seed from General Catalyst, YC, Blume. Grew from 1,500 to 200,000 calls/day in 9 months. 1,050+ enterprise customers.",
+            tags=["funding", "india", "voice-agents", "startup"]
         ),
     ]
     
-    # Initialize generator (prefer Gemini - free tier with huge context window)
-    if os.getenv("GEMINI_API_KEY"):
-        provider = "gemini"
-    elif os.getenv("ANTHROPIC_API_KEY"):
-        provider = "anthropic"
-    else:
-        provider = "openai"
-    generator = NewsletterGenerator(llm_provider=provider)
+    # Initialize generator
+    generator = NewsletterGenerator(llm_provider=args.provider)
     
-    print(f"Generating newsletter using {provider}...")
+    print(f"Generating {args.format} using {args.provider}...")
     
-    # Generate newsletter
-    newsletter = generator.generate_newsletter(
-        items=sample_items,
-        length="medium"
+    # Generate content
+    config = GenerationConfig(
+        format=format_map[args.format],
+        language=args.language,
+        length=args.length
     )
     
-    # Save to file
-    filepath = generator.save_newsletter(newsletter)
+    if args.format == "podcast" and args.audio:
+        result = generator.generate_podcast(
+            sample_items,
+            output_audio=True,
+            provider=args.audio_provider,
+            language=args.language
+        )
+        content = result["script"]
+        if "audio_path" in result:
+            print(f"🎵 Audio saved to: {result['audio_path']}")
+        if "audio_error" in result:
+            print(f"⚠️ Audio generation failed: {result['audio_error']}")
+    else:
+        content = generator.generate(sample_items, config)
     
-    print(f"\n✅ Newsletter generated and saved to: {filepath}")
+    # Save content
+    output_path = args.output or f"output_{args.format}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+    generator.save_content(content, output_path)
+    
+    print(f"\n[OK] Content generated and saved to: {output_path}")
     print("\nPreview:")
     print("=" * 80)
-    print(newsletter[:500] + "...\n")
+    # Handle potential unicode issues on Windows
+    preview = content[:800] + "...\n" if len(content) > 800 else content
+    try:
+        print(preview)
+    except UnicodeEncodeError:
+        print(preview.encode('ascii', 'replace').decode('ascii'))
 
 
 if __name__ == "__main__":

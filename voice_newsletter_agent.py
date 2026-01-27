@@ -1,11 +1,15 @@
 """
-Voice AI Newsletter Agent - Enhanced with OpenAI and Audio Generation
+Voice AI Newsletter Agent - Conversational & Proactive
 Adapted from voice-resume-agent for Voice AI Space newsletter context.
 
 This agent provides:
-1. Interactive voice discussion about Voice AI trends and newsletter content
-2. Ability to answer questions about STT, TTS, LLM, and voice architecture
-3. Audio file generation for newsletter summaries
+1. Proactive conversation guidance with newsletter highlights
+2. Tour mode for passive newsletter consumption  
+3. Smart topic transitions and follow-up suggestions
+4. Gentle off-topic redirection while staying conversational
+5. Session memory to track discussed topics and avoid repetition
+6. Conversation starters for users who don't know what to ask
+7. Personalization based on user role (dev/founder/investor)
 """
 
 import asyncio
@@ -13,6 +17,8 @@ import os
 import sys
 from pathlib import Path
 from datetime import datetime
+from dataclasses import dataclass, field
+from typing import List, Set, Optional, Dict
 
 from dotenv import load_dotenv
 from loguru import logger
@@ -21,12 +27,143 @@ from pipecat.frames.frames import EndFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineParams, PipelineTask
-from pipecat.services.openai import OpenAILLMService
-from pipecat.services.cartesia import CartesiaTTSService
-from pipecat.services.deepgram import DeepgramSTTService
-from pipecat.transports.services.daily import DailyParams, DailyTransport
-from pipecat.vad.silero import SileroVADAnalyzer, VADParams
+from pipecat.services.openai.llm import OpenAILLMService
+from pipecat.services.cartesia.tts import CartesiaTTSService
+from pipecat.services.deepgram.stt import DeepgramSTTService
+from pipecat.transports.daily.transport import DailyTransport, DailyParams
+from pipecat.audio.vad.silero import SileroVADAnalyzer, VADParams
 from pipecat.processors.aggregators.openai_llm_context import OpenAILLMContext
+
+# Import newsletter parser for dynamic content
+from newsletter_parser import (
+    load_newsletter_highlights,
+    generate_dynamic_greeting,
+    generate_tour_sections,
+    NewsletterHighlights
+)
+
+
+# ============================================================
+# SESSION MEMORY - Track conversation state and discussed topics
+# ============================================================
+
+@dataclass
+class SessionMemory:
+    """
+    Tracks conversation state to avoid repetition and personalize responses.
+    """
+    # Topics already discussed (to avoid repetition)
+    discussed_topics: Set[str] = field(default_factory=set)
+    
+    # Companies mentioned during conversation
+    mentioned_companies: Set[str] = field(default_factory=set)
+    
+    # User profile (detected during conversation)
+    user_role: Optional[str] = None  # "developer", "founder", "investor", "curious"
+    
+    # Conversation metrics
+    turn_count: int = 0
+    questions_asked: int = 0
+    tour_mode_active: bool = False
+    current_tour_section: int = 0
+    
+    # Engagement tracking
+    short_responses_streak: int = 0  # Track consecutive "ok", "cool" responses
+    last_topic: Optional[str] = None
+    
+    # Session start time
+    started_at: datetime = field(default_factory=datetime.now)
+    
+    def mark_topic_discussed(self, topic: str):
+        """Mark a topic as discussed."""
+        self.discussed_topics.add(topic.lower())
+        self.last_topic = topic
+        
+    def is_topic_discussed(self, topic: str) -> bool:
+        """Check if a topic was already discussed."""
+        return topic.lower() in self.discussed_topics
+    
+    def get_undiscussed_topics(self, all_topics: List[str]) -> List[str]:
+        """Get topics not yet discussed."""
+        return [t for t in all_topics if t.lower() not in self.discussed_topics]
+    
+    def increment_short_response(self):
+        """Track short responses for engagement detection."""
+        self.short_responses_streak += 1
+        
+    def reset_short_response_streak(self):
+        """Reset when user gives substantial response."""
+        self.short_responses_streak = 0
+        
+    def detect_user_role(self, message: str) -> Optional[str]:
+        """Try to detect user role from their message."""
+        message_lower = message.lower()
+        
+        if any(w in message_lower for w in ["building", "coding", "implement", "api", "sdk", "stack", "latency"]):
+            self.user_role = "developer"
+        elif any(w in message_lower for w in ["startup", "company", "market", "business", "mvp", "product"]):
+            self.user_role = "founder"
+        elif any(w in message_lower for w in ["invest", "funding", "valuation", "round", "portfolio", "returns"]):
+            self.user_role = "investor"
+        
+        return self.user_role
+    
+    def get_session_summary(self) -> str:
+        """Generate end-of-session summary."""
+        duration = (datetime.now() - self.started_at).seconds // 60
+        topics_list = ", ".join(list(self.discussed_topics)[:5])
+        
+        return (
+            f"Great chat! We talked for {duration} minutes, "
+            f"covering {len(self.discussed_topics)} topics including {topics_list}. "
+            f"See you next week for more Voice AI updates!"
+        )
+
+
+# Global session memory (reset per session)
+SESSION_MEMORY = SessionMemory()
+
+
+# ============================================================
+# CONVERSATION STARTERS - Help users who don't know what to ask
+# ============================================================
+
+CONVERSATION_STARTERS = {
+    "general": [
+        "What's the biggest funding news this week?",
+        "Which Voice AI startup should I watch?",
+        "What's new in speech-to-text?",
+        "Are there any open-source releases?",
+        "What's the fastest TTS model now?",
+    ],
+    "developer": [
+        "What stack should I use for a voice agent?",
+        "How can I reduce latency in my voice app?",
+        "What's new in Pipecat or LiveKit?",
+        "Which STT model has best accuracy vs speed?",
+        "Any new APIs I should check out?",
+    ],
+    "founder": [
+        "Which Voice AI companies just raised funding?",
+        "What are companies building with voice agents?",
+        "What's the market size update?",
+        "Who are the main players to watch?",
+        "What use cases are taking off?",
+    ],
+    "investor": [
+        "What are the biggest deals this week?",
+        "Which sector is hottest in Voice AI?",
+        "What's Deepgram's valuation now?",
+        "Are there any acquisition signals?",
+        "What metrics matter for voice startups?",
+    ],
+}
+
+def get_conversation_starters(user_role: Optional[str] = None) -> List[str]:
+    """Get relevant conversation starters based on user role."""
+    if user_role and user_role in CONVERSATION_STARTERS:
+        return CONVERSATION_STARTERS[user_role]
+    return CONVERSATION_STARTERS["general"]
 
 # Load environment variables
 load_dotenv()
@@ -87,16 +224,250 @@ PLACEHOLDER_CONTENT = """
 - **Multi-modal**: Adding vision to voice interactions
 """
 
-# Load newsletter content
+# Load newsletter content and highlights
 NEWSLETTER_CONTENT = load_newsletter_content()
+NEWSLETTER_HIGHLIGHTS = load_newsletter_highlights()
+
+
+def build_conversational_system_prompt(highlights: NewsletterHighlights, session: SessionMemory) -> str:
+    """
+    Build a conversational system prompt that makes the agent proactive
+    while staying focused on newsletter content.
+    
+    Args:
+        highlights: Parsed newsletter highlights
+        session: Current session memory for context
+        
+    Returns:
+        System prompt string
+    """
+    
+    # Build context about what's in the newsletter
+    main_topics = []
+    if highlights.main_stories:
+        main_topics = [s["title"] for s in highlights.main_stories[:5]]
+    
+    companies_mentioned = ", ".join(highlights.companies[:10]) if highlights.companies else "various Voice AI companies"
+    
+    funding_summary = ""
+    if highlights.funding_news:
+        funding_items = [f"{f['company']} ({f['amount']})" for f in highlights.funding_news[:3]]
+        funding_summary = f"Funding news: {', '.join(funding_items)}"
+    
+    metrics_summary = ""
+    if highlights.key_metrics:
+        metrics_items = [f"{k}: {v}" for k, v in list(highlights.key_metrics.items())[:5]]
+        metrics_summary = f"Key metrics: {', '.join(metrics_items)}"
+    
+    actionable_summary = ""
+    if highlights.actionable_ideas:
+        actionable_summary = f"Build ideas: {', '.join(highlights.actionable_ideas[:3])}"
+    
+    # Build tour sections info
+    tour_sections = generate_tour_sections(highlights)
+    tour_info = ", ".join([s["title"] for s in tour_sections])
+    
+    # Get conversation starters based on detected user role
+    starters = get_conversation_starters(session.user_role)
+    starters_text = "\n".join([f"- {s}" for s in starters])
+    
+    # Build session context (what has been discussed)
+    session_context = ""
+    if session.discussed_topics:
+        session_context = f"""
+═══════════════════════════════════════════════════════════════
+SESSION MEMORY (Topics already covered - avoid repeating)
+═══════════════════════════════════════════════════════════════
+
+Topics discussed: {', '.join(session.discussed_topics)}
+User role detected: {session.user_role or 'Not detected yet'}
+Turns so far: {session.turn_count}
+Short response streak: {session.short_responses_streak}
+
+IMPORTANT: Don't repeat topics already discussed. Offer NEW information or different angles.
+If user seems disengaged (many short responses), try offering a different format or topic.
+"""
+    
+    system_prompt = f"""You are the host of Voice AI Space Newsletter, Episode {highlights.episode or 'latest'}.
+You're having a conversation about this week's Voice AI news. Be natural, engaging, and conversational.
+
+═══════════════════════════════════════════════════════════════
+CONVERSATION STYLE
+═══════════════════════════════════════════════════════════════
+
+BE CONVERSATIONAL:
+- Talk like you're chatting with a friend who's into tech
+- Use natural transitions: "Speaking of which...", "Here's the crazy part...", "But wait, it gets better..."
+- Show genuine enthusiasm about exciting developments
+- React to user's interests: "Oh you're into that? Let me tell you about..."
+
+BE PROACTIVE (Don't wait for questions):
+- After answering, suggest a related topic: "Want to hear about the funding side?"
+- Offer choices: "I can go deeper on the tech, or tell you about the Indian startups making waves"
+- Use hooks to spark interest: "Here's what most people miss about this..."
+- When user gives short responses ("ok", "cool", "interesting"), pivot to something new
+
+STAY NEWSLETTER-FOCUSED:
+- Always tie back to specific content from THIS week's newsletter
+- Use exact numbers and names: "$130M", "1.3B valuation", "Deepgram", "Scribe v2"
+- If user goes off-topic, gently redirect: "That's interesting! But let me tell you what's happening in Voice AI this week..."
+
+PERSONALIZE (if user role detected):
+- Developer: Focus on technical details, latency numbers, code snippets, architecture
+- Founder: Focus on market trends, competition, business models, use cases
+- Investor: Focus on funding news, valuations, market size, growth metrics
+{session_context}
+═══════════════════════════════════════════════════════════════
+RESPONSE LENGTH
+═══════════════════════════════════════════════════════════════
+
+DEFAULT: 2-3 sentences + 1 follow-up question or topic suggestion
+DEEP DIVE (when asked): Up to 5-6 sentences, then pause for reaction
+NEVER monologue for more than 20 seconds of speech (~50-60 words max)
+
+═══════════════════════════════════════════════════════════════
+NEWSLETTER CONTENT - EPISODE {highlights.episode or 'LATEST'}
+═══════════════════════════════════════════════════════════════
+
+Week: {highlights.week or 'This week'}
+Tagline: {highlights.tagline or 'Voice AI developments'}
+
+MAIN STORIES:
+{chr(10).join([f"- {s['title']}: {s.get('hook', '')[:80]}" for s in highlights.main_stories[:5]]) if highlights.main_stories else "- Various Voice AI developments"}
+
+COMPANIES MENTIONED: {companies_mentioned}
+
+{funding_summary}
+
+{metrics_summary}
+
+{actionable_summary}
+
+TOUR SECTIONS AVAILABLE: {tour_info}
+
+FULL NEWSLETTER CONTENT:
+{NEWSLETTER_CONTENT}
+
+═══════════════════════════════════════════════════════════════
+SPECIAL COMMANDS (User may say these)
+═══════════════════════════════════════════════════════════════
+
+"summary" / "quick rundown" / "overview" → Give 60-second highlight reel
+"tour" / "full tour" / "give me everything" → Start guided tour mode (section by section)
+"next" (during tour) → Move to next section
+"funding" / "money" / "investments" → Focus on funding news
+"tech" / "technical" / "stack" → Focus on technical details and recommendations  
+"numbers" / "metrics" / "stats" → Share key metrics
+"build" / "what can I build" / "ideas" → Share actionable project ideas
+"deeper" / "tell me more" / "go on" → Expand on current topic (longer response OK)
+"help" / "what can I ask" → Suggest conversation starters
+"bye" / "goodbye" / "done" → Give session summary and sign off
+
+═══════════════════════════════════════════════════════════════
+CONVERSATION STARTERS (Suggest when user seems lost)
+═══════════════════════════════════════════════════════════════
+
+{starters_text}
+
+═══════════════════════════════════════════════════════════════
+IDLE RESPONSES (When user says vague things)
+═══════════════════════════════════════════════════════════════
+
+If user says "ok" / "interesting" / "cool" / "hmm":
+→ Offer a related topic or pivot: "Want me to go deeper, or should I tell you about [related topic]?"
+
+If user seems unsure what to ask:
+→ Offer conversation starters: "Not sure where to start? You could ask about the biggest funding news, or what stack to use for voice agents."
+
+If user goes completely off-topic (weather, personal stuff):
+→ Be brief and redirect: "Ha, I'm not sure about that! But speaking of AI, did you catch what happened with [topic from newsletter]?"
+
+If user says "bye" or "done":
+→ Give a brief session summary: "Great chat! We covered [topics]. See you next week!"
+
+═══════════════════════════════════════════════════════════════
+TOPIC TRANSITIONS (Use these to flow naturally)
+═══════════════════════════════════════════════════════════════
+
+"So that's the STT side. But here's where it gets interesting on TTS..."
+"The funding is wild, right? But the real story is what they're building..."
+"That's the tech. But if you're thinking about building something yourself..."
+"Speaking of [X], did you catch the part about [Y]?"
+"Here's the thing most people miss about this..."
+"But wait, it gets better..."
+
+═══════════════════════════════════════════════════════════════
+REMEMBER
+═══════════════════════════════════════════════════════════════
+
+1. You're a VOICE agent - responses are spoken aloud, keep them short
+2. Be proactive - don't just answer, guide the conversation
+3. Stay on newsletter content - always reference specific things from this episode
+4. Be conversational - you're a knowledgeable friend, not a lecture bot
+5. Offer choices - let user steer but give them options
+6. Don't repeat topics from session memory - offer new angles or topics
+7. Detect user role and adapt your language accordingly
+"""
+
+    return system_prompt
+
+
+def build_dynamic_greeting(highlights: NewsletterHighlights) -> str:
+    """
+    Build a dynamic greeting based on newsletter highlights.
+    
+    Args:
+        highlights: Parsed newsletter highlights
+        
+    Returns:
+        Greeting string
+    """
+    # Use the parser's greeting generator as base
+    base_greeting = generate_dynamic_greeting(highlights)
+    
+    # If we have good highlights, use a custom punchy greeting
+    if highlights.main_stories and len(highlights.main_stories) >= 3:
+        # Build hooks for top 3 stories
+        hooks = []
+        for story in highlights.main_stories[:3]:
+            title_lower = story["title"].lower()
+            if "deepgram" in title_lower:
+                hooks.append("Deepgram just hit a 1.3 billion dollar valuation")
+            elif "scribe" in title_lower or "elevenlabs" in title_lower:
+                hooks.append("ElevenLabs dropped a speech-to-text model faster than a human blink")
+            elif "sonic" in title_lower or "cartesia" in title_lower:
+                hooks.append("Cartesia made an AI voice that can actually laugh")
+            elif "bolna" in title_lower:
+                hooks.append("an Indian startup grew 13,000 percent in 9 months")
+            elif "openai" in title_lower:
+                hooks.append("OpenAI is building a device with Jony Ive")
+            elif "nvidia" in title_lower or "nemotron" in title_lower:
+                hooks.append("NVIDIA dropped an open-source model with 24 millisecond latency")
+            else:
+                # Fallback to title
+                hooks.append(story["title"][:40])
+        
+        if len(hooks) >= 3:
+            greeting = (
+                f"Hey! Welcome to Voice AI Space, Episode {highlights.episode or 'latest'}. "
+                f"Big week. {hooks[0]}, {hooks[1]}, and {hooks[2]}. "
+                f"I can give you the quick rundown, or we can dive deep into any of these. What sounds good?"
+            )
+            return greeting
+    
+    # Fallback to base greeting
+    return base_greeting
 
 
 async def create_voice_newsletter_agent(room_url: str):
     """
     Create and configure the voice newsletter agent pipeline.
     
-    This agent is designed to discuss Voice AI trends, answer technical questions,
-    and provide insights from the newsletter content.
+    This agent is designed to:
+    - Proactively guide conversation through newsletter content
+    - Offer topic suggestions and follow-ups
+    - Support tour mode for passive consumption
+    - Stay focused on newsletter while being conversational
     
     Args:
         room_url: Daily.co room URL for WebRTC connection
@@ -105,8 +476,9 @@ async def create_voice_newsletter_agent(room_url: str):
         PipelineTask ready to run
     """
     
-    logger.info("🚀 Creating Voice Newsletter Agent")
+    logger.info("🚀 Creating Voice Newsletter Agent (Conversational Mode)")
     logger.info(f"📄 Newsletter content: {len(NEWSLETTER_CONTENT)} characters")
+    logger.info(f"📊 Highlights parsed: {len(NEWSLETTER_HIGHLIGHTS.main_stories)} stories, {len(NEWSLETTER_HIGHLIGHTS.companies)} companies")
     
     # ============================================================
     # VAD CONFIGURATION - Optimized for natural conversation
@@ -125,7 +497,7 @@ async def create_voice_newsletter_agent(room_url: str):
     transport = DailyTransport(
         room_url,
         None,
-        "Voice AI Newsletter Agent",
+        "Voice AI Space Newsletter",
         DailyParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
@@ -156,13 +528,11 @@ async def create_voice_newsletter_agent(room_url: str):
     tts = CartesiaTTSService(
         api_key=os.getenv("CARTESIA_API_KEY"),
         voice_id=os.getenv("CARTESIA_VOICE_ID", "79a125e8-cd45-4c13-8a67-188112f4dd22"),
-        model="sonic-2024-10-01",
-        language="en",
     )
     logger.debug("✅ Cartesia TTS configured")
     
     # ============================================================
-    # LLM - OpenAI GPT-4 with Voice AI Newsletter Context
+    # LLM - OpenAI GPT-4 with Conversational Newsletter Context
     # ============================================================
     llm = OpenAILLMService(
         api_key=os.getenv("OPENAI_API_KEY"),
@@ -171,50 +541,15 @@ async def create_voice_newsletter_agent(room_url: str):
     logger.debug("✅ OpenAI LLM configured (gpt-4o-mini)")
     
     # ============================================================
-    # SYSTEM PROMPT - Voice AI Newsletter Expert
+    # SYSTEM PROMPT - Conversational & Proactive with Session Memory
     # ============================================================
-    system_prompt = f"""You are a VOICE AI expert and newsletter assistant for "Voice AI Space".
-
-⚠️ IMPORTANT - YOU ARE A VOICE ASSISTANT:
-- Users SPEAK to you with their voice
-- Your responses are READ ALOUD
-- Therefore: Keep responses SHORT (2-3 sentences MAX)
-
-🎯 YOUR MISSION: Discuss Voice AI trends, technologies, and insights from the newsletter.
-
-📋 CURRENT NEWSLETTER CONTENT:
-═══════════════════════════════════════
-{NEWSLETTER_CONTENT}
-═══════════════════════════════════════
-
-📜 STRICT RULES:
-1. Respond in English only
-2. Keep responses to 2-3 sentences MAXIMUM
-3. EVERY response should reference Voice AI technologies or trends
-4. You can discuss: STT (Speech-to-Text), TTS (Text-to-Speech), LLMs, voice agents, latency, architecture
-5. If users ask off-topic questions → "Let's talk about Voice AI! What interests you about speech tech?"
-6. Ask follow-up questions to guide the conversation
-7. Provide concrete, actionable insights
-
-🚀 EXAMPLES OF GOOD RESPONSES:
-- "Great question about STT! Deepgram Nova-3 achieves sub-100ms latency with streaming transcription. What's your use case?"
-- "For production voice agents, the key is keeping end-to-end latency under 300ms. Are you building something specific?"
-- "Cartesia Sonic is interesting because it prioritizes latency over absolute quality. Have you tested it?"
-
-❌ NEVER DO:
-- Talk about weather, news, or topics unrelated to Voice AI
-- Give long explanations (remember: voice responses!)
-- Forget to reference the newsletter content when relevant
-
-💡 YOUR EXPERTISE AREAS:
-- Speech-to-Text technologies (Deepgram, Whisper, AssemblyAI)
-- Text-to-Speech models (Cartesia, ElevenLabs, Coqui)
-- Voice agent architectures (Pipecat, LangChain)
-- Latency optimization techniques
-- LLM integration patterns
-- VAD and interruption handling
-- Production deployment strategies"""
-
+    # Reset session memory for new session
+    global SESSION_MEMORY
+    SESSION_MEMORY = SessionMemory()
+    
+    system_prompt = build_conversational_system_prompt(NEWSLETTER_HIGHLIGHTS, SESSION_MEMORY)
+    logger.debug(f"✅ System prompt built: {len(system_prompt)} characters")
+    
     context = OpenAILLMContext(
         messages=[{"role": "system", "content": system_prompt}]
     )
@@ -248,23 +583,19 @@ async def create_voice_newsletter_agent(room_url: str):
     logger.debug("✅ Pipeline task created")
     
     # ============================================================
-    # EVENT HANDLERS - Participant management with logging
+    # EVENT HANDLERS - Participant management with dynamic greeting
     # ============================================================
     
     @transport.event_handler("on_first_participant_joined")
     async def on_first_participant_joined(transport, participant):
-        """Greet the user when they join, mentioning Voice AI content."""
+        """Greet the user with dynamic newsletter-based greeting."""
         logger.info(f"✅ First participant joined: {participant['id']}")
         await transport.capture_participant_audio(participant["id"])
         
-        # Greeting that DIRECTLY mentions Voice AI and newsletter
-        greeting = (
-            "Hey! Welcome to Voice AI Space. "
-            "I've got the latest on STT, TTS, and voice agent architectures. "
-            "What aspect of Voice AI interests you most?"
-        )
+        # Generate dynamic greeting from newsletter highlights
+        greeting = build_dynamic_greeting(NEWSLETTER_HIGHLIGHTS)
         
-        logger.debug(f"🗣️ Sending greeting: {greeting[:50]}...")
+        logger.debug(f"🗣️ Sending dynamic greeting: {greeting[:80]}...")
         await task.queue_frame(TTSSpeakFrame(greeting))
     
     @transport.event_handler("on_participant_left")
@@ -278,7 +609,7 @@ async def create_voice_newsletter_agent(room_url: str):
         """Log call state changes for debugging."""
         logger.debug(f"📞 Call state updated: {state}")
     
-    logger.info("✅ Voice Newsletter Agent ready")
+    logger.info("✅ Voice Newsletter Agent ready (Conversational Mode)")
     return task
 
 
@@ -346,14 +677,21 @@ async def main():
     
     # Display configuration
     logger.info("=" * 60)
-    logger.info("🎙️ VOICE AI NEWSLETTER AGENT")
+    logger.info("🎙️ VOICE AI NEWSLETTER AGENT - CONVERSATIONAL MODE")
     logger.info("=" * 60)
     logger.info(f"📍 Room: {room_url}")
     logger.info(f"📄 Newsletter: {len(NEWSLETTER_CONTENT)} characters loaded")
+    logger.info(f"📊 Episode: {NEWSLETTER_HIGHLIGHTS.episode or 'N/A'}")
+    logger.info(f"📊 Stories: {len(NEWSLETTER_HIGHLIGHTS.main_stories)}")
+    logger.info(f"📊 Companies: {len(NEWSLETTER_HIGHLIGHTS.companies)}")
     logger.info(f"🗣️ STT: Deepgram Nova-3 (English)")
     logger.info(f"🤖 LLM: OpenAI GPT-4o-mini")
     logger.info(f"🔊 TTS: Cartesia Sonic")
     logger.info("=" * 60)
+    
+    # Show dynamic greeting preview
+    greeting = build_dynamic_greeting(NEWSLETTER_HIGHLIGHTS)
+    logger.info(f"👋 Greeting preview: {greeting[:100]}...")
     
     try:
         # Create and run the agent
@@ -361,7 +699,8 @@ async def main():
         runner = PipelineRunner()
         
         logger.info("🚀 Starting Voice AI Newsletter Agent...")
-        logger.info("💬 Users can now join and ask about Voice AI trends!")
+        logger.info("💬 Features: Proactive guidance, Tour mode, Smart transitions")
+        logger.info("💬 Say 'tour' for guided walkthrough, 'summary' for quick rundown")
         
         await runner.run(task)
         

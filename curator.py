@@ -1,34 +1,83 @@
 """
-Voice AI Content Curator
-Filters and processes data from multiple sources based on Voice AI relevance.
+Voice AI Content Curator - Enhanced Version
+Advanced filtering, categorization, and scoring for Voice AI content.
+
+Features:
+- Fine-grained categories (STT, TTS, Platforms, Research, etc.)
+- Multi-factor relevance scoring
+- Trend detection
+- Competitive intelligence extraction
+- Automatic tagging with confidence scores
 """
 
 import re
 from datetime import datetime, timedelta
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass, field
 from enum import Enum
+from collections import Counter
 
 
 class ContentCategory(Enum):
-    """Categories for curated content."""
-    BUSINESS = "Business/Funding"
-    TECH = "Tech/Research"
-    TOOLS = "Tools"
+    """Fine-grained categories for Voice AI content."""
+    # Core Voice AI
+    STT = "Speech-to-Text"
+    TTS = "Text-to-Speech"
+    VOICE_AGENTS = "Voice Agents/Assistants"
+    
+    # Business
+    FUNDING = "Funding/Investment"
+    ACQUISITION = "Acquisition/M&A"
+    PARTNERSHIP = "Partnership/Integration"
+    
+    # Technical
+    RESEARCH = "Research/Papers"
+    BENCHMARK = "Benchmarks/Comparisons"
+    ARCHITECTURE = "Architecture/Infrastructure"
+    
+    # Product
+    PRODUCT_LAUNCH = "Product Launch"
+    OPEN_SOURCE = "Open Source Release"
+    API_UPDATE = "API/SDK Update"
+    
+    # Market
+    MARKET_ANALYSIS = "Market Analysis"
+    USE_CASE = "Use Case/Case Study"
+    
+    # Other
+    TUTORIAL = "Tutorial/Guide"
+    OPINION = "Opinion/Analysis"
     UNCATEGORIZED = "Uncategorized"
+
+
+class ContentPriority(Enum):
+    """Priority levels for content."""
+    BREAKING = 5      # Major news (funding, acquisition, major launch)
+    HIGH = 4          # Important updates (new models, significant features)
+    MEDIUM = 3        # Regular updates (minor releases, tutorials)
+    LOW = 2           # Background content (opinion pieces, old news)
+    NOISE = 1         # Likely irrelevant
 
 
 @dataclass
 class ContentItem:
-    """Represents a single piece of content."""
+    """Enhanced content item with richer metadata."""
     title: str
     url: str
     source: str
     published_date: datetime
     summary: str = ""
     category: ContentCategory = ContentCategory.UNCATEGORIZED
+    secondary_categories: List[ContentCategory] = field(default_factory=list)
     relevance_score: float = 0.0
+    priority: ContentPriority = ContentPriority.MEDIUM
     tags: List[str] = field(default_factory=list)
+    
+    # Enhanced metadata
+    companies_mentioned: List[str] = field(default_factory=list)
+    metrics_extracted: Dict[str, str] = field(default_factory=dict)
+    sentiment: str = "neutral"  # positive, negative, neutral
+    is_breaking_news: bool = False
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -39,169 +88,513 @@ class ContentItem:
             "published_date": self.published_date.isoformat(),
             "summary": self.summary,
             "category": self.category.value,
+            "secondary_categories": [c.value for c in self.secondary_categories],
             "relevance_score": self.relevance_score,
+            "priority": self.priority.value,
             "tags": self.tags,
+            "companies_mentioned": self.companies_mentioned,
+            "metrics_extracted": self.metrics_extracted,
+            "sentiment": self.sentiment,
+            "is_breaking_news": self.is_breaking_news,
         }
 
 
 class VoiceAICurator:
-    """Curates content related to Voice AI with intelligent filtering."""
+    """
+    Enhanced curator for Voice AI content with multi-factor analysis.
+    """
     
-    # Voice AI related keywords (weighted by importance)
+    # =========================================
+    # KEYWORD DICTIONARIES
+    # =========================================
+    
+    # Core Voice AI keywords with weights
     VOICE_AI_KEYWORDS = {
-        # Core Voice AI terms (high weight)
-        "voice ai": 3.0,
-        "voice agent": 3.0,
-        "voice assistant": 2.5,
-        "conversational ai": 2.5,
-        "speech synthesis": 2.5,
-        "text-to-speech": 2.5,
-        "tts": 2.0,
-        "speech-to-text": 2.5,
-        "stt": 2.0,
-        "asr": 2.0,
-        "automatic speech recognition": 2.5,
+        # Core terms (highest weight)
+        "voice ai": 4.0,
+        "voice agent": 4.0,
+        "conversational ai": 3.5,
+        "voice assistant": 3.0,
+        "speech ai": 3.5,
         
-        # Technology terms (medium weight)
-        "deepgram": 2.0,
-        "cartesia": 2.0,
-        "elevenlabs": 2.0,
-        "whisper": 1.8,
-        "wav2vec": 1.8,
-        "tacotron": 1.8,
-        "vits": 1.8,
-        "bark": 1.8,
-        "xtts": 2.0,
+        # STT specific
+        "speech-to-text": 3.5,
+        "speech to text": 3.5,
+        "stt": 2.5,
+        "asr": 2.5,
+        "automatic speech recognition": 3.5,
+        "transcription": 2.0,
+        "voice recognition": 2.5,
         
-        # Architecture terms (medium weight)
-        "latency": 1.5,
-        "streaming": 1.5,
-        "real-time": 1.5,
-        "webrtc": 1.8,
-        "voice pipeline": 2.0,
-        "audio processing": 1.5,
+        # TTS specific
+        "text-to-speech": 3.5,
+        "text to speech": 3.5,
+        "tts": 2.5,
+        "speech synthesis": 3.5,
+        "voice synthesis": 3.0,
+        "voice generation": 3.0,
         
-        # Related AI terms (low weight)
-        "llm": 1.0,
-        "multimodal": 1.2,
-        "transformer": 0.8,
-        "diffusion": 1.0,
-        "neural": 0.8,
+        # Major STT providers
+        "deepgram": 3.5,
+        "whisper": 3.0,
+        "assemblyai": 3.0,
+        "speechmatics": 3.0,
+        "rev.ai": 2.5,
+        "google speech": 2.5,
+        "azure speech": 2.5,
         
-        # Framework/Tools (medium weight)
-        "pipecat": 2.5,
-        "daily.co": 2.0,
-        "twilio": 1.5,
-        "vonage": 1.5,
+        # Major TTS providers
+        "elevenlabs": 3.5,
+        "cartesia": 3.5,
+        "playht": 3.0,
+        "play.ht": 3.0,
+        "resemble": 3.0,
+        "murf": 2.5,
+        "wellsaid": 2.5,
+        "lovo": 2.5,
+        
+        # Voice AI platforms/startups
+        "pipecat": 3.5,
+        "livekit": 3.5,
+        "vocode": 3.5,
+        "vapi": 3.5,
+        "retell": 3.5,
+        "bolna": 3.5,
+        "ringg": 3.5,
+        "hume ai": 3.5,
+        "hume.ai": 3.5,
+        "bland ai": 3.0,
+        "synthflow": 3.0,
+        
+        # Models
+        "scribe": 3.0,           # ElevenLabs
+        "sonic": 3.0,            # Cartesia
+        "nemotron": 3.0,         # NVIDIA
+        "nova-3": 2.5,           # Deepgram
+        "nova-2": 2.0,           # Deepgram
+        "xtts": 2.5,
+        "bark": 2.5,
+        "tortoise": 2.5,
+        "coqui": 2.5,
+        "parler-tts": 2.5,
+        "fish speech": 2.5,
+        "sesame": 2.5,
+        "moshi": 2.5,
+        "kokoro": 2.5,
+        "pheme": 2.0,
+        "metavoice": 2.5,
+        "styletts": 2.5,
+        
+        # Technical terms
+        "latency": 2.0,
+        "real-time": 2.0,
+        "realtime": 2.0,
+        "streaming": 1.8,
+        "webrtc": 2.5,
+        "sip": 2.0,
+        "telephony": 2.0,
+        "voice pipeline": 3.0,
+        "voice activity detection": 2.5,
+        "vad": 2.0,
+        "turn-taking": 2.5,
+        "interruption": 2.0,
+        "barge-in": 2.5,
+        "voice cloning": 3.0,
+        "voice clone": 3.0,
+        "emotional tts": 3.0,
+        "prosody": 2.5,
+        "state space model": 2.0,
+        "ssm": 1.5,
+        
+        # Infrastructure
+        "daily.co": 2.5,
+        "twilio": 2.0,
+        "vonage": 2.0,
+        "agora": 2.0,
+        
+        # Related AI
+        "multimodal": 1.5,
+        "audio llm": 2.5,
+        "speech llm": 2.5,
+        "gpt-4o audio": 3.0,
+        "gemini audio": 2.5,
+        "openai realtime": 3.5,
+        "realtime api": 3.0,
     }
     
-    # Noise keywords to filter out (negative scoring)
+    # Noise keywords (negative weights)
     NOISE_KEYWORDS = {
-        "cryptocurrency": -2.0,
-        "blockchain": -2.0,
-        "nft": -2.0,
-        "gaming": -1.0,
-        "metaverse": -1.0,
+        "cryptocurrency": -3.0,
+        "blockchain": -3.0,
+        "nft": -3.0,
+        "web3": -2.0,
+        "metaverse": -2.0,
+        "gaming console": -2.0,
+        "playstation": -3.0,
+        "xbox": -3.0,
+        "nintendo": -3.0,
     }
     
-    # Business/funding indicators
-    BUSINESS_KEYWORDS = [
-        "funding", "raised", "series", "investment", "valuation",
-        "startup", "venture", "acquisition", "ipo", "round"
+    # Category detection patterns
+    CATEGORY_PATTERNS = {
+        ContentCategory.FUNDING: [
+            r"\$\d+[MBK]?\s*(million|billion)?",
+            r"raised", r"funding", r"series [a-z]", r"seed round",
+            r"valuation", r"investment", r"venture", r"investors",
+        ],
+        ContentCategory.ACQUISITION: [
+            r"acquir", r"acquisition", r"bought", r"merger", r"m&a",
+        ],
+        ContentCategory.PARTNERSHIP: [
+            r"partner", r"integrat", r"collaborat", r"joins forces",
+        ],
+        ContentCategory.PRODUCT_LAUNCH: [
+            r"launch", r"announc", r"introduc", r"releas", r"unveil",
+            r"now available", r"just dropped", r"ships",
+        ],
+        ContentCategory.OPEN_SOURCE: [
+            r"open.?source", r"github", r"apache", r"mit license",
+            r"hugging.?face", r"weights", r"checkpoint",
+        ],
+        ContentCategory.RESEARCH: [
+            r"paper", r"arxiv", r"research", r"study", r"findings",
+            r"experiment", r"evaluation", r"ablation",
+        ],
+        ContentCategory.BENCHMARK: [
+            r"benchmark", r"comparison", r"vs\.?", r"versus",
+            r"outperform", r"state.?of.?the.?art", r"sota",
+        ],
+        ContentCategory.TUTORIAL: [
+            r"tutorial", r"guide", r"how to", r"step.?by.?step",
+            r"getting started", r"walkthrough",
+        ],
+        ContentCategory.USE_CASE: [
+            r"use case", r"case study", r"implementation",
+            r"production", r"deployed", r"in production",
+        ],
+    }
+    
+    # Companies to track for competitive intelligence
+    TRACKED_COMPANIES = {
+        # STT
+        "deepgram": "STT",
+        "assemblyai": "STT",
+        "speechmatics": "STT",
+        "rev.ai": "STT",
+        
+        # TTS
+        "elevenlabs": "TTS",
+        "cartesia": "TTS",
+        "playht": "TTS",
+        "resemble": "TTS",
+        "coqui": "TTS",
+        
+        # Platforms
+        "pipecat": "Platform",
+        "livekit": "Platform",
+        "vocode": "Platform",
+        "vapi": "Platform",
+        "retell": "Platform",
+        "bolna": "Platform",
+        "ringg": "Platform",
+        "hume": "Platform",
+        "bland": "Platform",
+        
+        # Big Tech
+        "openai": "Big Tech",
+        "google": "Big Tech",
+        "microsoft": "Big Tech",
+        "amazon": "Big Tech",
+        "nvidia": "Big Tech",
+        "meta": "Big Tech",
+        "apple": "Big Tech",
+    }
+    
+    # Breaking news indicators
+    BREAKING_INDICATORS = [
+        r"breaking", r"just (announced|released|dropped|raised)",
+        r"exclusive", r"\$\d+[MB]", r"billion", r"acquired",
+        r"shuts down", r"pivots", r"lays off",
     ]
     
-    # Research indicators
-    RESEARCH_KEYWORDS = [
-        "paper", "research", "arxiv", "study", "analysis",
-        "benchmark", "dataset", "model", "architecture", "performance"
-    ]
+    # =========================================
+    # INITIALIZATION
+    # =========================================
     
-    # Tools indicators
-    TOOLS_KEYWORDS = [
-        "open source", "github", "release", "api", "sdk",
-        "library", "framework", "tool", "platform", "demo"
-    ]
-    
-    def __init__(self, min_relevance_score: float = 2.0):
+    def __init__(
+        self,
+        min_relevance_score: float = 2.0,
+        enable_sentiment: bool = True,
+        enable_metrics_extraction: bool = True
+    ):
         """
         Initialize the curator.
         
         Args:
-            min_relevance_score: Minimum relevance score to include content
+            min_relevance_score: Minimum relevance score to include
+            enable_sentiment: Enable sentiment analysis
+            enable_metrics_extraction: Enable metric extraction
         """
         self.min_relevance_score = min_relevance_score
+        self.enable_sentiment = enable_sentiment
+        self.enable_metrics_extraction = enable_metrics_extraction
     
-    def calculate_relevance_score(self, text: str) -> float:
+    # =========================================
+    # SCORING
+    # =========================================
+    
+    def calculate_relevance_score(self, text: str) -> Tuple[float, List[str]]:
         """
-        Calculate relevance score based on keyword matching.
+        Calculate relevance score with matched keywords.
         
         Args:
-            text: Text to analyze (title + summary)
+            text: Text to analyze
             
         Returns:
-            Relevance score (higher is more relevant)
+            Tuple of (score, matched_keywords)
         """
         text_lower = text.lower()
         score = 0.0
+        matched = []
         
-        # Add points for Voice AI keywords
+        # Keyword matching
         for keyword, weight in self.VOICE_AI_KEYWORDS.items():
             if keyword in text_lower:
                 score += weight
+                matched.append(keyword)
         
-        # Subtract points for noise keywords
+        # Noise penalty
         for keyword, weight in self.NOISE_KEYWORDS.items():
             if keyword in text_lower:
-                score += weight  # weight is negative
+                score += weight  # negative
         
-        return score
+        # Boost for multiple Voice AI terms
+        if len(matched) >= 3:
+            score *= 1.2
+        if len(matched) >= 5:
+            score *= 1.3
+        
+        return (round(score, 2), matched)
     
-    def categorize_content(self, item: ContentItem) -> ContentCategory:
-        """
-        Categorize content based on keywords.
+    def determine_priority(self, item: ContentItem) -> ContentPriority:
+        """Determine content priority based on multiple factors."""
+        text = f"{item.title} {item.summary}".lower()
         
-        Args:
-            item: Content item to categorize
-            
-        Returns:
-            Content category
-        """
-        text_lower = (item.title + " " + item.summary).lower()
+        # Check for breaking news indicators
+        for pattern in self.BREAKING_INDICATORS:
+            if re.search(pattern, text, re.IGNORECASE):
+                item.is_breaking_news = True
+                return ContentPriority.BREAKING
         
-        business_count = sum(1 for kw in self.BUSINESS_KEYWORDS if kw in text_lower)
-        research_count = sum(1 for kw in self.RESEARCH_KEYWORDS if kw in text_lower)
-        tools_count = sum(1 for kw in self.TOOLS_KEYWORDS if kw in text_lower)
+        # Funding/acquisition = high priority
+        if item.category in [ContentCategory.FUNDING, ContentCategory.ACQUISITION]:
+            return ContentPriority.HIGH
         
-        # Determine category based on highest count
-        max_count = max(business_count, research_count, tools_count)
+        # Product launches from major companies
+        if item.category == ContentCategory.PRODUCT_LAUNCH:
+            major_companies = ["openai", "google", "elevenlabs", "deepgram", "cartesia"]
+            if any(c in text for c in major_companies):
+                return ContentPriority.HIGH
         
-        if max_count == 0:
-            return ContentCategory.UNCATEGORIZED
-        elif business_count == max_count:
-            return ContentCategory.BUSINESS
-        elif research_count == max_count:
-            return ContentCategory.TECH
+        # High relevance score
+        if item.relevance_score >= 8:
+            return ContentPriority.HIGH
+        elif item.relevance_score >= 5:
+            return ContentPriority.MEDIUM
         else:
-            return ContentCategory.TOOLS
+            return ContentPriority.LOW
     
-    def extract_tags(self, text: str) -> List[str]:
+    # =========================================
+    # CATEGORIZATION
+    # =========================================
+    
+    def categorize_content(self, item: ContentItem) -> Tuple[ContentCategory, List[ContentCategory]]:
         """
-        Extract relevant tags from text.
+        Categorize content with primary and secondary categories.
+        
+        Returns:
+            Tuple of (primary_category, secondary_categories)
+        """
+        text = f"{item.title} {item.summary}".lower()
+        category_scores = Counter()
+        
+        # Pattern matching
+        for category, patterns in self.CATEGORY_PATTERNS.items():
+            for pattern in patterns:
+                if re.search(pattern, text, re.IGNORECASE):
+                    category_scores[category] += 1
+        
+        # STT vs TTS detection
+        stt_terms = ["stt", "speech-to-text", "transcription", "asr", "recognition"]
+        tts_terms = ["tts", "text-to-speech", "synthesis", "voice generation", "voice clone"]
+        
+        stt_count = sum(1 for t in stt_terms if t in text)
+        tts_count = sum(1 for t in tts_terms if t in text)
+        
+        if stt_count > tts_count and stt_count > 0:
+            category_scores[ContentCategory.STT] += stt_count * 2
+        elif tts_count > stt_count and tts_count > 0:
+            category_scores[ContentCategory.TTS] += tts_count * 2
+        
+        # Voice agent detection
+        agent_terms = ["voice agent", "voice assistant", "conversational", "voice bot"]
+        if any(t in text for t in agent_terms):
+            category_scores[ContentCategory.VOICE_AGENTS] += 3
+        
+        # Determine primary and secondary categories
+        if not category_scores:
+            return (ContentCategory.UNCATEGORIZED, [])
+        
+        sorted_categories = category_scores.most_common()
+        primary = sorted_categories[0][0]
+        secondary = [cat for cat, _ in sorted_categories[1:3] if _ > 0]
+        
+        return (primary, secondary)
+    
+    # =========================================
+    # EXTRACTION
+    # =========================================
+    
+    def extract_companies(self, text: str) -> List[str]:
+        """Extract mentioned companies from text."""
+        text_lower = text.lower()
+        found = []
+        
+        for company in self.TRACKED_COMPANIES.keys():
+            if company in text_lower:
+                found.append(company.title())
+        
+        return list(set(found))
+    
+    def extract_metrics(self, text: str) -> Dict[str, str]:
+        """Extract key metrics from text."""
+        metrics = {}
+        
+        # Money amounts
+        money_match = re.search(r"\$(\d+(?:\.\d+)?)\s*(million|billion|M|B|K)?", text, re.IGNORECASE)
+        if money_match:
+            amount = money_match.group(1)
+            unit = money_match.group(2) or ""
+            metrics["funding"] = f"${amount}{unit.upper() if unit else ''}"
+        
+        # Latency
+        latency_match = re.search(r"(\d+)\s*(?:ms|milliseconds?)", text, re.IGNORECASE)
+        if latency_match:
+            metrics["latency"] = f"{latency_match.group(1)}ms"
+        
+        # Percentages
+        percent_match = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
+        if percent_match:
+            metrics["percentage"] = f"{percent_match.group(1)}%"
+        
+        # Languages
+        lang_match = re.search(r"(\d+)\+?\s*languages?", text, re.IGNORECASE)
+        if lang_match:
+            metrics["languages"] = lang_match.group(1)
+        
+        # Accuracy/WER
+        accuracy_match = re.search(r"(\d+(?:\.\d+)?)\s*%?\s*(?:accuracy|wer)", text, re.IGNORECASE)
+        if accuracy_match:
+            metrics["accuracy"] = f"{accuracy_match.group(1)}%"
+        
+        return metrics
+    
+    def analyze_sentiment(self, text: str) -> str:
+        """Simple sentiment analysis based on keywords."""
+        text_lower = text.lower()
+        
+        positive_words = [
+            "breakthrough", "revolutionary", "impressive", "amazing",
+            "fastest", "best", "leading", "innovative", "growth",
+            "success", "milestone", "achievement", "record",
+        ]
+        
+        negative_words = [
+            "shutdown", "layoff", "fails", "problem", "issue",
+            "concern", "decline", "struggle", "controversy",
+            "lawsuit", "breach", "hack",
+        ]
+        
+        positive_count = sum(1 for w in positive_words if w in text_lower)
+        negative_count = sum(1 for w in negative_words if w in text_lower)
+        
+        if positive_count > negative_count + 1:
+            return "positive"
+        elif negative_count > positive_count + 1:
+            return "negative"
+        return "neutral"
+    
+    def extract_tags(self, text: str, matched_keywords: List[str]) -> List[str]:
+        """Generate tags from matched keywords."""
+        # Use matched keywords as base
+        tags = [kw for kw in matched_keywords if len(kw) > 3]
+        
+        # Add company tags
+        for company in self.TRACKED_COMPANIES.keys():
+            if company in text.lower() and company not in tags:
+                tags.append(company)
+        
+        # Deduplicate and limit
+        return list(set(tags))[:8]
+    
+    # =========================================
+    # MAIN CURATION
+    # =========================================
+    
+    def curate(self, items: List[ContentItem]) -> List[ContentItem]:
+        """
+        Curate a list of content items with full analysis.
         
         Args:
-            text: Text to extract tags from
+            items: Raw list of content items
             
         Returns:
-            List of relevant tags
+            Curated and enriched list of items
         """
-        text_lower = text.lower()
-        tags = []
+        curated_items = []
         
-        for keyword in self.VOICE_AI_KEYWORDS.keys():
-            if keyword in text_lower and len(keyword) > 3:  # Only meaningful keywords
-                tags.append(keyword)
+        for item in items:
+            text = f"{item.title} {item.summary}"
+            
+            # Calculate relevance
+            score, matched_keywords = self.calculate_relevance_score(text)
+            item.relevance_score = score
+            
+            # Skip if not relevant enough
+            if item.relevance_score < self.min_relevance_score:
+                continue
+            
+            # Categorize
+            primary_cat, secondary_cats = self.categorize_content(item)
+            item.category = primary_cat
+            item.secondary_categories = secondary_cats
+            
+            # Extract tags
+            item.tags = self.extract_tags(text, matched_keywords)
+            
+            # Extract companies
+            item.companies_mentioned = self.extract_companies(text)
+            
+            # Extract metrics
+            if self.enable_metrics_extraction:
+                item.metrics_extracted = self.extract_metrics(text)
+            
+            # Analyze sentiment
+            if self.enable_sentiment:
+                item.sentiment = self.analyze_sentiment(text)
+            
+            # Determine priority
+            item.priority = self.determine_priority(item)
+            
+            curated_items.append(item)
         
-        return list(set(tags))[:5]  # Return up to 5 unique tags
+        # Sort by priority first, then relevance
+        curated_items.sort(
+            key=lambda x: (x.priority.value, x.relevance_score),
+            reverse=True
+        )
+        
+        return curated_items
     
     def filter_by_date(
         self,
@@ -210,18 +603,7 @@ class VoiceAICurator:
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None
     ) -> List[ContentItem]:
-        """
-        Filter items by date range.
-        
-        Args:
-            items: List of content items
-            days: Filter to last N days (if provided)
-            start_date: Start date (if provided)
-            end_date: End date (if provided)
-            
-        Returns:
-            Filtered list of items
-        """
+        """Filter items by date range."""
         if days:
             cutoff_date = datetime.now() - timedelta(days=days)
             return [item for item in items if item.published_date >= cutoff_date]
@@ -240,80 +622,63 @@ class VoiceAICurator:
         
         return items
     
-    def curate(self, items: List[ContentItem]) -> List[ContentItem]:
-        """
-        Curate a list of content items.
-        
-        Args:
-            items: Raw list of content items
-            
-        Returns:
-            Curated and enriched list of items
-        """
-        curated_items = []
-        
-        for item in items:
-            # Calculate relevance
-            text = f"{item.title} {item.summary}"
-            item.relevance_score = self.calculate_relevance_score(text)
-            
-            # Skip if not relevant enough
-            if item.relevance_score < self.min_relevance_score:
-                continue
-            
-            # Categorize
-            item.category = self.categorize_content(item)
-            
-            # Extract tags
-            item.tags = self.extract_tags(text)
-            
-            curated_items.append(item)
-        
-        # Sort by relevance score (highest first)
-        curated_items.sort(key=lambda x: x.relevance_score, reverse=True)
-        
-        return curated_items
-    
     def generate_summary(self, items: List[ContentItem]) -> Dict[str, Any]:
-        """
-        Generate a summary of curated content.
+        """Generate a comprehensive summary of curated content."""
+        if not items:
+            return {"total_items": 0}
         
-        Args:
-            items: List of curated items
-            
-        Returns:
-            Summary dictionary with statistics
-        """
-        by_category = {cat: [] for cat in ContentCategory}
+        by_category = {}
+        by_priority = {}
+        all_companies = []
+        all_metrics = {}
         
         for item in items:
-            by_category[item.category].append(item)
+            # Category counts
+            cat_name = item.category.value
+            by_category[cat_name] = by_category.get(cat_name, 0) + 1
+            
+            # Priority counts
+            pri_name = item.priority.name
+            by_priority[pri_name] = by_priority.get(pri_name, 0) + 1
+            
+            # Companies
+            all_companies.extend(item.companies_mentioned)
+            
+            # Metrics
+            all_metrics.update(item.metrics_extracted)
         
         return {
             "total_items": len(items),
-            "by_category": {
-                cat.value: len(items_list)
-                for cat, items_list in by_category.items()
-                if len(items_list) > 0
-            },
+            "by_category": by_category,
+            "by_priority": by_priority,
             "date_range": {
-                "earliest": min(item.published_date for item in items).isoformat() if items else None,
-                "latest": max(item.published_date for item in items).isoformat() if items else None,
+                "earliest": min(item.published_date for item in items).isoformat(),
+                "latest": max(item.published_date for item in items).isoformat(),
             },
-            "top_tags": self._get_top_tags(items, top_n=10),
-            "avg_relevance": sum(item.relevance_score for item in items) / len(items) if items else 0,
+            "top_companies": Counter(all_companies).most_common(10),
+            "top_tags": self._get_top_tags(items, top_n=15),
+            "metrics_found": all_metrics,
+            "avg_relevance": round(sum(item.relevance_score for item in items) / len(items), 2),
+            "breaking_news_count": sum(1 for item in items if item.is_breaking_news),
+            "sentiment_breakdown": {
+                "positive": sum(1 for item in items if item.sentiment == "positive"),
+                "negative": sum(1 for item in items if item.sentiment == "negative"),
+                "neutral": sum(1 for item in items if item.sentiment == "neutral"),
+            }
         }
     
     def _get_top_tags(self, items: List[ContentItem], top_n: int = 10) -> List[Dict[str, Any]]:
         """Get most common tags across all items."""
-        tag_counts = {}
+        tag_counts = Counter()
         for item in items:
-            for tag in item.tags:
-                tag_counts[tag] = tag_counts.get(tag, 0) + 1
+            tag_counts.update(item.tags)
         
-        sorted_tags = sorted(tag_counts.items(), key=lambda x: x[1], reverse=True)
-        return [{"tag": tag, "count": count} for tag, count in sorted_tags[:top_n]]
+        return [{"tag": tag, "count": count} for tag, count in tag_counts.most_common(top_n)]
 
+
+# =========================================
+# EXPORT FUNCTIONS
+# =========================================
 
 def export_to_json(items: List[ContentItem], filepath: str):
     """Export curated items to JSON file."""
@@ -338,11 +703,52 @@ def export_to_csv(items: List[ContentItem], filepath: str):
         
         writer = csv.DictWriter(f, fieldnames=[
             "title", "url", "source", "published_date", "category",
-            "relevance_score", "tags", "summary"
+            "priority", "relevance_score", "tags", "companies_mentioned",
+            "sentiment", "summary"
         ])
         writer.writeheader()
         
         for item in items:
-            row = item.to_dict().copy()  # Create a copy to avoid modifying original
+            row = item.to_dict().copy()
             row["tags"] = ", ".join(row["tags"])
+            row["companies_mentioned"] = ", ".join(row["companies_mentioned"])
+            row["priority"] = item.priority.name
+            del row["secondary_categories"]
+            del row["metrics_extracted"]
+            del row["is_breaking_news"]
             writer.writerow(row)
+
+
+def export_for_newsletter(items: List[ContentItem], filepath: str):
+    """Export items in a format optimized for newsletter generation."""
+    import json
+    
+    # Group by category
+    by_category = {}
+    for item in items:
+        cat = item.category.value
+        if cat not in by_category:
+            by_category[cat] = []
+        by_category[cat].append({
+            "title": item.title,
+            "url": item.url,
+            "summary": item.summary[:300],
+            "companies": item.companies_mentioned,
+            "metrics": item.metrics_extracted,
+            "priority": item.priority.name,
+        })
+    
+    output = {
+        "generated_at": datetime.now().isoformat(),
+        "total_items": len(items),
+        "breaking_news": [
+            item.to_dict() for item in items if item.is_breaking_news
+        ][:5],
+        "by_category": by_category,
+        "top_companies": list(set(
+            company for item in items for company in item.companies_mentioned
+        ))[:15],
+    }
+    
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=2, ensure_ascii=False)
