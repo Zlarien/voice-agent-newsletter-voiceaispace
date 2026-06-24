@@ -22,6 +22,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Fix Windows console encoding for emojis
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except AttributeError:
+        pass  # Python < 3.7
+
 # Add parent to path
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -107,7 +114,8 @@ class CLIAgent:
             self._init_tts()
     
     def _detect_llm_provider(self) -> str:
-        """Detect available LLM provider."""
+        """Detect available LLM provider. Prefer OpenAI GPT-4o-mini."""
+        # Prefer OpenAI GPT-4o-mini as default
         if os.getenv("OPENAI_API_KEY"):
             return "openai"
         elif os.getenv("GEMINI_API_KEY"):
@@ -115,7 +123,7 @@ class CLIAgent:
         elif os.getenv("ANTHROPIC_API_KEY"):
             return "anthropic"
         else:
-            print("⚠️ No LLM API key found. Set OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY")
+            print("Warning: No LLM API key found. Set OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY")
             sys.exit(1)
     
     def _init_llm(self):
@@ -128,8 +136,9 @@ class CLIAgent:
             elif self.llm_provider == "gemini":
                 import google.generativeai as genai
                 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-                self.llm_client = genai.GenerativeModel('gemini-1.5-flash')
-                print(f"✅ Using Google Gemini Flash")
+                # Use gemini-2.0-flash (current free model)
+                self.llm_client = genai.GenerativeModel('gemini-2.0-flash')
+                print(f"✅ Using Google Gemini 2.0 Flash")
             elif self.llm_provider == "anthropic":
                 from anthropic import Anthropic
                 self.llm_client = Anthropic()
@@ -156,7 +165,7 @@ class CLIAgent:
             self.use_audio = False
     
     def _call_llm(self, user_message: str) -> str:
-        """Call LLM with conversation history."""
+        """Call LLM with conversation history. Falls back to Gemini if OpenAI fails."""
         # Build messages
         messages = [{"role": "system", "content": self.context}] if self.context else []
         messages.extend(self.conversation_history)
@@ -192,6 +201,13 @@ class CLIAgent:
                 return response.content[0].text
                 
         except Exception as e:
+            error_str = str(e)
+            # Auto-fallback to Gemini if OpenAI quota exceeded
+            if "429" in error_str and self.llm_provider == "openai" and os.getenv("GEMINI_API_KEY"):
+                print("  [Fallback to Gemini - OpenAI quota exceeded]")
+                self.llm_provider = "gemini"
+                self._init_llm()
+                return self._call_llm(user_message)  # Retry with Gemini
             return f"Error: {e}"
     
     def _speak(self, text: str):

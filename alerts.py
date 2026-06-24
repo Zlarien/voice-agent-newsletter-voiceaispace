@@ -117,12 +117,28 @@ THRESHOLDS = {
 
 # Companies to watch closely
 WATCHLIST_COMPANIES = [
-    "deepgram", "elevenlabs", "cartesia", "assemblyai", "openai",
-    "anthropic", "google", "microsoft", "amazon", "nvidia",
-    "livekit", "daily", "agora", "twilio", "vonage",
-    "retell", "vapi", "bland", "voiceflow", "hume",
-    "bolna", "sarvam", "smallest", "play.ht", "resemble",
-    "coqui", "tortoise", "bark", "pipecat", "vocode"
+    # STT Leaders
+    "deepgram", "assemblyai", "speechmatics", "gladia", "soniox", "rev.ai",
+    
+    # TTS Leaders
+    "elevenlabs", "cartesia", "playht", "play.ht", "resemble", "neets", "rime",
+    
+    # Voice Agent Platforms
+    "retell", "vapi", "bland", "voiceflow", "hume", "hamming",
+    "bolna", "ringg", "sarvam", "smallest", "sindarin", "parloa",
+    
+    # Open Source / Frameworks
+    "pipecat", "livekit", "vocode", "coqui", "tortoise", "bark",
+    
+    # Infrastructure
+    "daily", "agora", "twilio", "vonage", "signalwire", "telnyx", "100ms",
+    
+    # Big Tech Voice
+    "openai", "anthropic", "google", "microsoft", "amazon", "nvidia", "meta", "apple",
+    "alibaba", "baidu",
+    
+    # Hardware / Edge
+    "soundhound", "cerence", "nuance",
 ]
 
 

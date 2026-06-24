@@ -67,6 +67,14 @@ class SourceAggregator:
         "daily-co/daily-python",
         "bolna-ai/bolna",
         "retellai/retell-python-sdk",
+        # NEW 2025-2026 repos
+        "fixie-ai/ultravox",
+        "kyutai/moshi",
+        "fishaudio/fish-speech",
+        "myshell-ai/OpenVoice",
+        "Plachtaa/VALL-E-X",
+        "coqui-ai/TTS",
+        "suno-ai/bark",
     ]
     
     # Voice AI keywords for Product Hunt filtering

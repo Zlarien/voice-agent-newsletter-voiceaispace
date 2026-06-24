@@ -113,9 +113,11 @@ class VoiceAICurator:
         # Core terms (highest weight)
         "voice ai": 4.0,
         "voice agent": 4.0,
+        "voice agents": 4.0,
         "conversational ai": 3.5,
         "voice assistant": 3.0,
         "speech ai": 3.5,
+        "audio ai": 3.5,
         
         # STT specific
         "speech-to-text": 3.5,
@@ -125,6 +127,9 @@ class VoiceAICurator:
         "automatic speech recognition": 3.5,
         "transcription": 2.0,
         "voice recognition": 2.5,
+        "speech recognition": 3.0,
+        "real-time transcription": 3.5,
+        "streaming transcription": 3.0,
         
         # TTS specific
         "text-to-speech": 3.5,
@@ -133,6 +138,9 @@ class VoiceAICurator:
         "speech synthesis": 3.5,
         "voice synthesis": 3.0,
         "voice generation": 3.0,
+        "neural tts": 3.0,
+        "zero-shot tts": 3.5,
+        "zero shot tts": 3.5,
         
         # Major STT providers
         "deepgram": 3.5,
@@ -142,6 +150,8 @@ class VoiceAICurator:
         "rev.ai": 2.5,
         "google speech": 2.5,
         "azure speech": 2.5,
+        "gladia": 3.0,
+        "soniox": 3.0,
         
         # Major TTS providers
         "elevenlabs": 3.5,
@@ -152,38 +162,104 @@ class VoiceAICurator:
         "murf": 2.5,
         "wellsaid": 2.5,
         "lovo": 2.5,
+        "neets.ai": 3.0,
+        "rime": 2.5,
         
-        # Voice AI platforms/startups
+        # Voice AI platforms/startups (EXPANDED)
         "pipecat": 3.5,
         "livekit": 3.5,
         "vocode": 3.5,
         "vapi": 3.5,
+        "vapi.ai": 3.5,
         "retell": 3.5,
+        "retell ai": 3.5,
+        "retell.ai": 3.5,
         "bolna": 3.5,
         "ringg": 3.5,
         "hume ai": 3.5,
         "hume.ai": 3.5,
         "bland ai": 3.0,
+        "bland.ai": 3.0,
         "synthflow": 3.0,
+        "hamming": 3.5,
+        "hamming.ai": 3.5,
+        "voiceflow": 3.0,
+        "voiceglow": 3.0,
+        "play.ai": 3.0,
+        "sarvam": 3.5,
+        "sarvam ai": 3.5,
+        "smallest.ai": 3.5,
+        "smallest ai": 3.5,
+        "sindarin": 3.0,
+        "parloa": 3.0,
+        "cognigy": 2.5,
+        "kore.ai": 2.5,
+        "soundhound": 3.0,
+        "cerence": 2.5,
         
-        # Models
-        "scribe": 3.0,           # ElevenLabs
-        "sonic": 3.0,            # Cartesia
+        # Models (EXPANDED)
+        "scribe": 3.0,           # ElevenLabs STT
+        "sonic": 3.0,            # Cartesia TTS
+        "sonic-2": 3.5,          # Cartesia
         "nemotron": 3.0,         # NVIDIA
-        "nova-3": 2.5,           # Deepgram
-        "nova-2": 2.0,           # Deepgram
+        "nova-3": 3.0,           # Deepgram
+        "nova-2": 2.5,           # Deepgram
+        "nova 3": 3.0,
+        "nova 2": 2.5,
+        "aura": 2.5,             # Deepgram TTS
+        "aura-2": 3.0,           # Deepgram TTS
+        "flux": 2.5,             # Deepgram conversational STT
         "xtts": 2.5,
+        "xtts-v2": 3.0,
         "bark": 2.5,
         "tortoise": 2.5,
         "coqui": 2.5,
         "parler-tts": 2.5,
-        "fish speech": 2.5,
-        "sesame": 2.5,
-        "moshi": 2.5,
-        "kokoro": 2.5,
+        "fish speech": 3.0,
+        "fish-speech": 3.0,
+        "sesame": 3.0,
+        "sesame csm": 3.5,       # NEW: Character voice model
+        "moshi": 3.0,
+        "kokoro": 3.0,
         "pheme": 2.0,
         "metavoice": 2.5,
         "styletts": 2.5,
+        "styletts2": 3.0,
+        "valle": 2.5,
+        "valle-x": 3.0,
+        "naturalspeech": 2.5,
+        "naturalspeech3": 3.0,
+        "cosyvoice": 3.0,        # NEW: Alibaba
+        "f5-tts": 3.0,           # NEW
+        "maskgct": 3.0,          # NEW
+        "e2 tts": 3.0,           # NEW
+        "voicecraft": 3.0,       # NEW
+        "mars5": 3.0,            # NEW: Camb AI
+        
+        # Audio LLMs (NEW CATEGORY)
+        "qwen2-audio": 3.5,
+        "qwen-audio": 3.0,
+        "qwen3-audio": 3.5,       # NEW 2026
+        "salmonn": 3.0,
+        "wavllm": 3.0,
+        "audiogpt": 3.0,
+        "speechgpt": 3.0,
+        "llama-omni": 3.5,
+        "mini-omni": 3.0,
+        "mini-omni2": 3.5,        # NEW 2026
+        "audio flamingo": 2.5,
+        "pengi": 2.5,
+        "ultravox": 3.5,          # NEW: Fixie AI
+        "moshi": 3.5,             # Kyutai
+        "hertz-dev": 3.0,         # NEW 2026
+        
+        # Speech-to-Speech / Realtime (NEW 2025-2026)
+        "speech-to-speech": 3.5,
+        "s2s": 2.5,
+        "grok realtime": 3.5,
+        "grok voice": 3.5,
+        "gemini live": 3.5,
+        "gemini realtime": 3.5,
         
         # Technical terms
         "latency": 2.0,
@@ -192,34 +268,82 @@ class VoiceAICurator:
         "streaming": 1.8,
         "webrtc": 2.5,
         "sip": 2.0,
+        "sip trunking": 2.5,
         "telephony": 2.0,
         "voice pipeline": 3.0,
         "voice activity detection": 2.5,
         "vad": 2.0,
         "turn-taking": 2.5,
+        "interruption handling": 3.0,
         "interruption": 2.0,
         "barge-in": 2.5,
         "voice cloning": 3.0,
         "voice clone": 3.0,
         "emotional tts": 3.0,
+        "expressive tts": 3.0,
         "prosody": 2.5,
+        "prosody control": 3.0,
         "state space model": 2.0,
         "ssm": 1.5,
+        "mamba": 2.0,            # SSM architecture
+        "end-to-end": 2.0,
+        "e2e": 1.5,
+        "wer": 2.0,              # Word Error Rate
+        "word error rate": 2.5,
+        "first byte latency": 3.0,
+        "time to first byte": 2.5,
+        "ttfb": 2.0,
+        "p95 latency": 2.5,
+        "mos score": 2.0,        # Mean Opinion Score
+        "diarization": 2.5,
+        "speaker diarization": 3.0,
+        "speaker identification": 2.5,
+        "endpointing": 2.5,
         
         # Infrastructure
         "daily.co": 2.5,
+        "daily": 2.0,
         "twilio": 2.0,
         "vonage": 2.0,
         "agora": 2.0,
+        "100ms": 2.5,
+        "signalwire": 2.5,
+        "telnyx": 2.5,
         
-        # Related AI
+        # Related AI (EXPANDED)
         "multimodal": 1.5,
+        "omni model": 2.5,
         "audio llm": 2.5,
         "speech llm": 2.5,
+        "gpt-4o": 2.0,
         "gpt-4o audio": 3.0,
+        "gpt-4o-audio": 3.0,
         "gemini audio": 2.5,
+        "gemini 2.0": 2.0,
         "openai realtime": 3.5,
+        "openai realtime api": 4.0,
         "realtime api": 3.0,
+        "advanced voice mode": 3.0,
+        "native audio": 2.5,
+        "audio turing test": 3.0,
+        
+        # Business/Market terms
+        "contact center": 2.5,
+        "call center": 2.5,
+        "ivr": 2.0,
+        "interactive voice": 2.5,
+        "voice commerce": 3.0,
+        "voice search": 2.0,
+        "voice interface": 2.5,
+        "voice-first": 3.0,
+        "voice ux": 2.5,
+        "conversational ux": 2.5,
+        "voice automation": 3.0,
+        "phone agent": 3.0,
+        "ai calling": 3.0,
+        "ai phone": 3.0,
+        "outbound calling": 2.5,
+        "inbound calling": 2.5,
     }
     
     # Noise keywords (negative weights)
@@ -281,15 +405,20 @@ class VoiceAICurator:
         "assemblyai": "STT",
         "speechmatics": "STT",
         "rev.ai": "STT",
+        "gladia": "STT",
+        "soniox": "STT",
         
         # TTS
         "elevenlabs": "TTS",
         "cartesia": "TTS",
         "playht": "TTS",
+        "play.ht": "TTS",
         "resemble": "TTS",
         "coqui": "TTS",
+        "neets": "TTS",
+        "rime": "TTS",
         
-        # Platforms
+        # Voice Agent Platforms
         "pipecat": "Platform",
         "livekit": "Platform",
         "vocode": "Platform",
@@ -299,6 +428,36 @@ class VoiceAICurator:
         "ringg": "Platform",
         "hume": "Platform",
         "bland": "Platform",
+        "synthflow": "Platform",
+        "hamming": "Platform",
+        "voiceflow": "Platform",
+        "voiceglow": "Platform",
+        "sindarin": "Platform",
+        "parloa": "Platform",
+        
+        # India Voice AI (hot market)
+        "sarvam": "India",
+        "smallest": "India",
+        "krutrim": "India",
+        "bhashini": "India",      # NEW: Indian govt voice AI
+        
+        # China Voice AI (emerging)
+        "minimax": "China",       # NEW
+        "zhipu": "China",         # NEW
+        "stepfun": "China",       # NEW
+        
+        # Europe Voice AI
+        "mistral": "Europe",      # NEW: French AI
+        "kyutai": "Europe",       # NEW: French (Moshi)
+        "synthesia": "Europe",    # NEW: UK
+        
+        # Communication Infra
+        "daily": "Infrastructure",
+        "twilio": "Infrastructure",
+        "vonage": "Infrastructure",
+        "agora": "Infrastructure",
+        "signalwire": "Infrastructure",
+        "telnyx": "Infrastructure",
         
         # Big Tech
         "openai": "Big Tech",
@@ -308,6 +467,14 @@ class VoiceAICurator:
         "nvidia": "Big Tech",
         "meta": "Big Tech",
         "apple": "Big Tech",
+        "anthropic": "Big Tech",
+        "alibaba": "Big Tech",
+        "baidu": "Big Tech",
+        
+        # Hardware/Edge
+        "soundhound": "Hardware",
+        "cerence": "Hardware",
+        "nuance": "Hardware",
     }
     
     # Breaking news indicators

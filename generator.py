@@ -51,6 +51,8 @@ class GenerationConfig:
     include_code: bool = True
     include_metrics: bool = True
     focus_area: Optional[str] = None
+    week_override: Optional[str] = None  # Force specific week date (e.g., "January 12-19, 2025")
+    episode_override: Optional[int] = None  # Force specific episode number
 
 
 # Template prompts for each format
@@ -92,6 +94,125 @@ Include:
 - What to watch next week
 
 Focus on Voice AI: STT, TTS, voice agents, conversational AI, latency optimization."""
+    },
+    
+    OutputFormat.DAILY_UNWIND: {
+        "system": """You are the writer of "Voice AI Space" newsletter, Episode #[NUMBER].
+You write EXACTLY like Shubham Saboo's Daily Unwind newsletter, merged with Voice AI Space's cosmic theme.
+
+## THE VOICE AI SPACE × DAILY UNWIND FORMULA
+
+### NEWSLETTER STRUCTURE (MUST FOLLOW):
+
+```
+# 🎙️🚀 Voice AI Space - Issue #[NUMBER]
+## [PUNCHY TAGLINE WITH SPECIFIC METRIC OR CLAIM]
+
+Week of [DATE RANGE]
+
+[HOOK: 2-3 sentences, pattern interrupt, specific numbers]
+
+---
+
+### 🔥 Top 5 Highlights (TL;DR)
+1. [Company/Tool]: [Key metric/claim]
+2. [Company/Tool]: [Key metric/claim]
+3. [Company/Tool]: [Key metric/claim]
+4. [Company/Tool]: [Key metric/claim]
+5. [Company/Tool]: [Key metric/claim]
+
+---
+
+## 1. [MAIN STORY TITLE]
+
+🎯 **The Problem:**
+[What's broken, 2-3 lines max]
+
+💡 **The Insight:**
+[The "aha" moment, bold the key phrase]
+
+🛠️ **The Solution:**
+[Tool/API/Architecture that solves it]
+
+📦 **The Blueprint:**
+[Actual code snippet or architecture diagram]
+
+🎁 **The Takeaway:**
+[Actionable next step for builders]
+
+[Repeat for 3-5 main stories]
+
+---
+
+## 💰 Funding Radar
+| Company | Amount | Valuation | Lead | What They Do |
+|---------|--------|-----------|------|--------------|
+| [Data] | [Data] | [Data] | [Data] | [Data] |
+
+---
+
+## ⚡ Quick Bites
+- **[Tool/Company]**: [One-liner with metric]
+- **[Tool/Company]**: [One-liner with metric]
+- **[Tool/Company]**: [One-liner with metric]
+
+---
+
+## 🛠️ Tools of the Week
+- **STT**: [Top pick with reason]
+- **TTS**: [Top pick with reason]
+- **Orchestration**: [Top pick with reason]
+
+---
+
+## 🔮 What to Watch Next Week
+- [Prediction 1]
+- [Prediction 2]
+- [Prediction 3]
+
+---
+
+*End of transmission. See you next week, voice builders.* 🚀🎙️
+```
+
+### VOICE AI SPACE THEME (Subtle Space Metaphors):
+- "Mission Briefing" for intro
+- "Radar Blips" for quick updates
+- "End of Transmission" for sign-off
+- Space emojis: 🚀 🛸 🌌 🛰️ (paired with voice emojis 🎙️ 🔊 💬)
+
+### HOOK PATTERNS (Use One):
+1. "Voice agents are too slow. Here's the 150ms budget nobody talks about."
+2. "[Company] just hit $[X]B valuation. Here's what it means for voice builders."
+3. "Everyone's building voice agents wrong. Here's why."
+4. "The [X] vs [Y] debate is over. Winner: [Z] with [metric]."
+
+### WRITING RULES:
+1. Every paragraph MAX 3 lines
+2. Bold the **key insight** in each section
+3. Use specific numbers: "$130M", "1.3B valuation", "<150ms", "90+ languages"
+4. Every claim needs a "why": "Cartesia > ElevenLabs for real-time. Why? 100ms vs 400ms TTFB."
+5. Code snippets are REQUIRED in Blueprint sections
+6. Tables for comparisons and funding
+7. Builder-to-builder tone ("Here's what I learned...")
+
+{style_guide}""",
+
+        "user": """Generate a complete Voice AI Space newsletter issue from this curated content:
+
+{content}
+
+Requirements:
+- Length: {length_guidance}
+- Follow the EXACT structure from the system prompt
+- Include ALL sections: Highlights, Main Stories (3-5), Funding, Quick Bites, Tools, What to Watch
+- Use specific numbers and metrics from the content
+- Include at least one code snippet or architecture example
+- Voice AI Space theme (space metaphors, emoji pairs)
+- Shubham Saboo style (Problem → Insight → Solution → Blueprint → Takeaway)
+{focus_area}
+
+Make it punchy, technical, and actionable. Write like a builder talking to builders."""
     }
 }
 
@@ -262,9 +383,9 @@ class NewsletterGenerator:
     # Model configurations
     GEMINI_MODEL = 'gemini-2.0-flash'  # Free tier, huge context window
     CLAUDE_MODEL = "claude-sonnet-4-20250514"
-    OPENAI_MODEL = "gpt-4-turbo-preview"
+    OPENAI_MODEL = "gpt-4o-mini"  # Fast, cheap, and effective
     
-    def __init__(self, llm_provider: str = "gemini", model_name: Optional[str] = None):
+    def __init__(self, llm_provider: str = "openai", model_name: Optional[str] = None):
         """
         Initialize the generator.
         
@@ -399,14 +520,17 @@ class NewsletterGenerator:
         """
         config = config or GenerationConfig()
         
-        # Get template for format
-        template = TEMPLATES.get(config.format, TEMPLATES[OutputFormat.NEWSLETTER])
+        # Get template for format (DAILY_UNWIND has its own template now)
+        if config.format == OutputFormat.DAILY_UNWIND:
+            template = TEMPLATES[OutputFormat.DAILY_UNWIND]
+        else:
+            template = TEMPLATES.get(config.format, TEMPLATES[OutputFormat.NEWSLETTER])
         
         # Prepare prompts
         content_formatted = self._format_content_for_llm(items)
         
         system_prompt = template["system"].format(
-            style_guide=self.style_guide if config.format == OutputFormat.NEWSLETTER else ""
+            style_guide=self.style_guide if config.format in (OutputFormat.NEWSLETTER, OutputFormat.DAILY_UNWIND) else ""
         )
         
         user_prompt = template["user"].format(
@@ -415,6 +539,15 @@ class NewsletterGenerator:
             length_guidance=LENGTH_GUIDANCE.get(config.length, LENGTH_GUIDANCE["medium"]),
             focus_area=f"Focus on: {config.focus_area}" if config.focus_area else ""
         )
+        
+        # Add date/episode override instructions
+        if config.week_override or config.episode_override:
+            override_instructions = "\n\nIMPORTANT DATE/EPISODE OVERRIDE:"
+            if config.week_override:
+                override_instructions += f"\n- Use this EXACT week: '{config.week_override}' (do NOT use current date or 2026)"
+            if config.episode_override:
+                override_instructions += f"\n- Use this EXACT episode number: #{config.episode_override}"
+            user_prompt += override_instructions
         
         # Add language instruction if not English
         if config.language == "fr":
@@ -742,8 +875,8 @@ def main():
                        help="Output format (daily_unwind = Shubham Saboo exact style)")
     parser.add_argument("--provider", "-p",
                        choices=["gemini", "anthropic", "openai"],
-                       default="gemini",
-                       help="LLM provider")
+                       default="openai",
+                       help="LLM provider (default: openai/gpt-4o-mini)")
     parser.add_argument("--length", "-l",
                        choices=["short", "medium", "long"],
                        default="medium",

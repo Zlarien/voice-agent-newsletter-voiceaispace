@@ -4,22 +4,25 @@ Voice AI Veille Pipeline - Automated Newsletter Generation
 
 This CLI script automates the entire pipeline:
 1. Content collection (RSS, ArXiv, HuggingFace, GitHub, Product Hunt)
-2. Curation (filtering by Voice AI relevance)
-3. Alert detection (funding, acquisitions, product launches)
-4. Newsletter generation (via LLM)
-5. Multi-format export (newsletter, tweets, podcast, audio)
-6. Output to data/latest_issue.md (for voice agent)
+2. Manual content injection (for specific news items)
+3. Curation (filtering by Voice AI relevance)
+4. Alert detection (funding, acquisitions, product launches)
+5. Newsletter generation (via LLM)
+6. Multi-format export (newsletter, tweets, podcast, audio)
+7. Output to data/latest_issue.md (for voice agent)
 
 Usage:
     python veille_pipeline.py --days 7 --output data/latest_issue.md
     python veille_pipeline.py --dry-run  # Preview without generating
     python veille_pipeline.py --provider openai --days 14
     python veille_pipeline.py --format podcast --audio  # Generate audio
+    python veille_pipeline.py --inject data/manual_content.json  # Inject manual news
 """
 
 import argparse
 import sys
 import os
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
@@ -55,6 +58,79 @@ def setup_logging():
 
 
 logger = setup_logging()
+
+
+def load_manual_content(inject_path: str) -> List:
+    """
+    Load manually curated content from JSON file.
+    
+    This allows injecting specific news items that may not be captured
+    by automated sources (e.g., breaking news, specific date ranges).
+    
+    Args:
+        inject_path: Path to JSON file with manual content
+        
+    Returns:
+        List of ContentItem objects
+        
+    JSON Format:
+    {
+        "items": [
+            {
+                "title": "Deepgram Raises $130M Series C",
+                "url": "https://...",
+                "source": "TechCrunch",
+                "published_date": "2026-01-13",
+                "summary": "...",
+                "tags": ["funding", "stt", "deepgram"]
+            }
+        ]
+    }
+    """
+    from curator import ContentItem
+    
+    logger.info(f"📥 Loading manual content from: {inject_path}")
+    
+    try:
+        with open(inject_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        
+        items = []
+        for item_data in data.get("items", []):
+            # Parse date
+            pub_date_str = item_data.get("published_date", "")
+            if pub_date_str:
+                try:
+                    pub_date = datetime.fromisoformat(pub_date_str.replace('Z', '+00:00'))
+                    if pub_date.tzinfo:
+                        pub_date = pub_date.replace(tzinfo=None)
+                except (ValueError, TypeError):
+                    pub_date = datetime.now()
+            else:
+                pub_date = datetime.now()
+            
+            item = ContentItem(
+                title=item_data.get("title", ""),
+                url=item_data.get("url", ""),
+                source=item_data.get("source", "Manual"),
+                published_date=pub_date,
+                summary=item_data.get("summary", ""),
+                tags=item_data.get("tags", [])
+            )
+            items.append(item)
+        
+        logger.info(f"  ✓ Loaded {len(items)} manual items")
+        return items
+        
+    except FileNotFoundError:
+        logger.error(f"  ✗ File not found: {inject_path}")
+        return []
+    except json.JSONDecodeError as e:
+        logger.error(f"  ✗ Invalid JSON: {e}")
+        return []
+    except Exception as e:
+        logger.error(f"  ✗ Error loading manual content: {e}")
+        return []
 
 
 def collect_content(days_back: int = 7, include_github: bool = True) -> List:
@@ -393,8 +469,8 @@ Environment Variables:
         "--provider", "-p",
         type=str,
         choices=["gemini", "openai", "anthropic"],
-        default="gemini",
-        help="LLM provider for generation (default: gemini)"
+        default="openai",
+        help="LLM provider for generation (default: openai/gpt-4o-mini)"
     )
     
     parser.add_argument(
@@ -458,6 +534,30 @@ Environment Variables:
     )
     
     parser.add_argument(
+        "--inject", "-i",
+        type=str,
+        help="Inject manual content from JSON file (merged with automated collection)"
+    )
+    
+    parser.add_argument(
+        "--inject-only",
+        action="store_true",
+        help="Use ONLY injected content, skip automated collection"
+    )
+    
+    parser.add_argument(
+        "--week",
+        type=str,
+        help="Force specific week date range (e.g., 'January 12-19, 2025'). Overrides auto-detection."
+    )
+    
+    parser.add_argument(
+        "--episode",
+        type=int,
+        help="Force specific episode number (e.g., 42)"
+    )
+    
+    parser.add_argument(
         "--all-formats",
         action="store_true",
         help="Generate all formats at once"
@@ -473,6 +573,14 @@ Environment Variables:
     print(f"Min relevance score: {args.min_score}")
     print(f"Format: {args.format}")
     print(f"Output: {args.output}")
+    if args.inject:
+        print(f"Manual injection: {args.inject}")
+    if args.inject_only:
+        print("[!] Using ONLY injected content (no automated collection)")
+    if getattr(args, 'week', None):
+        print(f"Week override: {args.week}")
+    if getattr(args, 'episode', None):
+        print(f"Episode override: #{args.episode}")
     if args.audio:
         print("Audio generation: enabled")
     if args.alerts:
@@ -482,15 +590,27 @@ Environment Variables:
     print("=" * 60 + "\n")
     
     try:
-        # Step 1: Collect
-        items = collect_content(
-            days_back=args.days,
-            include_github=not args.no_github
-        )
+        items = []
+        
+        # Step 0: Load manual content if specified
+        if args.inject:
+            manual_items = load_manual_content(args.inject)
+            items.extend(manual_items)
+            logger.info(f"📥 Injected {len(manual_items)} manual items")
+        
+        # Step 1: Collect (unless inject-only mode)
+        if not args.inject_only:
+            collected_items = collect_content(
+                days_back=args.days,
+                include_github=not args.no_github
+            )
+            items.extend(collected_items)
         
         if not items:
-            logger.error("No content collected. Check your internet connection.")
+            logger.error("No content collected. Check your internet connection or inject file.")
             sys.exit(1)
+        
+        logger.info(f"📦 Total items: {len(items)}")
         
         # Step 2: Curate
         curated = curate_content(items, min_score=args.min_score)
@@ -581,9 +701,28 @@ Environment Variables:
                 
             else:
                 # Standard generation
+                # Check for week/episode override from args or inject file metadata
+                week_override = getattr(args, 'week', None)
+                episode_override = getattr(args, 'episode', None)
+                
+                # Try to get from inject file metadata if not provided in args
+                if args.inject and (not week_override or not episode_override):
+                    try:
+                        with open(args.inject, 'r', encoding='utf-8') as f:
+                            inject_data = json.load(f)
+                            metadata = inject_data.get("metadata", {})
+                            if not week_override:
+                                week_override = metadata.get("week")
+                            if not episode_override:
+                                episode_override = metadata.get("episode")
+                    except Exception:
+                        pass
+                
                 config = GenerationConfig(
                     format=format_map[args.format],
-                    length=args.length
+                    length=args.length,
+                    week_override=week_override,
+                    episode_override=episode_override
                 )
                 
                 content = generator.generate(curated, config)

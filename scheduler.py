@@ -294,8 +294,8 @@ Cron examples:
     parser.add_argument("--weekly", action="store_true", help="Generate weekly newsletter")
     parser.add_argument("--trends", action="store_true", help="Run trend analysis")
     parser.add_argument("--daemon", action="store_true", help="Run in daemon mode")
-    parser.add_argument("--provider", default="gemini", choices=["gemini", "anthropic", "openai"],
-                       help="LLM provider for newsletter generation")
+    parser.add_argument("--provider", default="openai", choices=["gemini", "anthropic", "openai"],
+                       help="LLM provider for newsletter generation (default: openai/gpt-4o-mini)")
     parser.add_argument("--days", type=int, default=1, help="Days to look back for daily collection")
     parser.add_argument("--min-score", type=float, default=2.0, help="Minimum relevance score")
     
