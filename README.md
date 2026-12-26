@@ -16,9 +16,8 @@ Python 3.11. No API key is needed for the dry run (collect and rank, no writing)
 git clone https://github.com/Zlarien/voice-agent-newsletter-voiceaispace.git
 cd voice-agent-newsletter-voiceaispace
 python -m venv venv
-venv\Scripts\activate          # Linux, macOS: source venv/bin/activate
-pip install -r requirements.txt
-python veille_pipeline.py --days 7 --dry-run
+venv/Scripts/python -m pip install -r requirements.txt     # Linux, macOS: venv/bin/python
+venv/Scripts/python veille_pipeline.py --days 7 --dry-run
 ```
 
 Output on 25 December 2026, Windows (your counts will differ):
@@ -28,9 +27,9 @@ Output on 25 December 2026, Windows (your counts will differ):
 📊 Items curated: 91
 ```
 
-Browser interface (the screenshot above): `python -m streamlit run intelligence_engine.py`, then "Fetch Content".
+Browser interface (the screenshot above): `venv/Scripts/python -m streamlit run intelligence_engine.py`, then "Fetch Content".
 
-To write an issue, copy `.env.example` to `.env`, add a key, then run `python veille_pipeline.py --days 7 --provider gemini`. The result goes to `data/latest_issue.md`.
+To write an issue, copy `.env.example` to `.env`, add a key, then run `venv/Scripts/python veille_pipeline.py --days 7 --provider gemini`. The result goes to `data/latest_issue.md`.
 
 ## How it works
 
