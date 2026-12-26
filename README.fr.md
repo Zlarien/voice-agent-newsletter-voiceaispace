@@ -2,36 +2,30 @@
 
 > 🇬🇧 **English version → [README.md](README.md)**
 
-Un système Python qui **agrège, trie, génère et discute** l'actualité de la Voice AI — combinant un moteur de veille, un générateur de newsletter propulsé par LLM (dans le style *Unwind AI / Shubham Saboo*) et un **agent vocal** temps réel construit avec Pipecat.
+Un système Python qui collecte une semaine d'actualité Voice AI, la trie par pertinence et rédige un brouillon de newsletter avec un LLM. Le générateur suit la structure de The Unwind AI.
 
----
+## Contexte
 
-## 🤝 À propos du projet
-
-Ce projet a été réalisé dans le cadre d'une **courte collaboration pour [VoiceAISpace](https://voiceaispace.com) — le projet T-Bot**.
-
-L'objectif : offrir à la communauté Voice AI Space un pipeline complet pour suivre un écosystème qui évolue très vite — de la veille technique automatisée jusqu'à une newsletter prête à publier, avec un agent vocal conversationnel qui mêle **le ton humble et authentique de T-Bot** à **la densité technique de Shubham Saboo**.
-
-> ℹ️ Ce dépôt est un livrable de cette collaboration. Il est partagé par transparence et comme pièce de portfolio. Voir la [LICENSE](LICENSE) pour les conditions d'utilisation.
+Construit de janvier à juin 2026 pendant une courte collaboration avec [Voice AI Space](https://voiceaispace.com). Relancé le 24 décembre 2026 : 168 éléments lus, 109 gardés, 1 numéro écrit. Le code a été écrit en grande partie avec un agent de code.
 
 ---
 
 ## 🧩 Composants
 
-Le système forme un pipeline unique : **Agréger → Trier → Générer → Discuter**
+Le pipeline : **Agréger → Trier → Générer**
 
 | Composant | Fichier | Rôle |
 |-----------|---------|------|
 | 🔍 **Moteur de veille** | `intelligence_engine.py` | Application Streamlit qui agrège le contenu Voice AI (ArXiv, Hugging Face, RSS, GitHub…) avec scoring de pertinence |
 | 📝 **Générateur de contenu** | `generator.py` | Rédacteur de newsletter par LLM (Gemini / OpenAI / Claude) suivant le blueprint Unwind AI |
 | 🛰️ **Pipeline de veille** | `veille_pipeline.py` | Orchestrateur CLI : collecte → tri → génération en une commande |
-| 🤖 **Agent vocal** | `voice_newsletter_agent.py` | Agent conversationnel temps réel qui commente la newsletter (Pipecat + Daily.co + Deepgram + Cartesia) |
+| 🤖 **Agent vocal** | `voice_newsletter_agent.py` | Agent vocal sur Pipecat, Daily.co, Deepgram, Cartesia. Ne démarre pas (voir Limites) |
 | 🗂️ **Curateur** | `curator.py` | Scoring, catégorisation et déduplication des éléments collectés |
 | 🔔 **Alertes** | `alerts.py` | Notifications « breaking news » (webhook Slack / Discord) |
 | ⏰ **Planificateur** | `scheduler.py` | Exécutions automatiques récurrentes |
 
 Modules de support : `content_cache.py`, `newsletter_parser.py`, `cli_agent.py`, `test_system.py`.
-Référence de style : [`style.md`](style.md). Notes de fond : [`UNWIND_AI_TAKEOVER.md`](UNWIND_AI_TAKEOVER.md), [`VOICE_AGENT_COMPARISON.md`](VOICE_AGENT_COMPARISON.md).
+Référence de style : [`style.md`](style.md).
 
 ---
 
@@ -44,8 +38,8 @@ Référence de style : [`style.md`](style.md). Notes de fond : [`UNWIND_AI_TAKEO
 ### Installation
 
 ```bash
-git clone https://github.com/Zlarien/newsletter.git
-cd newsletter
+git clone https://github.com/Zlarien/voice-agent-newsletter-voiceaispace.git
+cd voice-agent-newsletter-voiceaispace
 
 python -m venv venv
 # Windows :  venv\Scripts\activate
@@ -60,16 +54,13 @@ cp .env.example .env   # puis éditez .env avec vos propres clés
 
 ```bash
 # Générer une newsletter sur les 7 derniers jours (pipeline de veille)
-python veille_pipeline.py --days 7 --format daily_unwind
+python veille_pipeline.py --days 7 --format daily_unwind --provider gemini
 
 # Simulation (aucun appel API / aucun coût LLM)
 python veille_pipeline.py --days 7 --dry-run
 
 # Lancer le moteur de veille (interface navigateur)
 streamlit run intelligence_engine.py
-
-# Démarrer l'agent vocal temps réel
-python voice_newsletter_agent.py
 
 # Lancer les tests
 python test_system.py
@@ -79,7 +70,7 @@ python test_system.py
 
 ## 🔑 Configuration
 
-Tous les secrets vivent dans un fichier `.env` local (jamais versionné — voir [Sécurité](#-sécurité)). Copiez `.env.example` et ne remplissez que ce dont vous avez besoin :
+Tous les secrets vivent dans un fichier `.env` local (jamais versionné, voir [Sécurité](#-sécurité)). Copiez `.env.example` et ne remplissez que ce dont vous avez besoin :
 
 | Composant | Clés requises |
 |-----------|---------------|
@@ -90,11 +81,14 @@ Tous les secrets vivent dans un fichier `.env` local (jamais versionné — voir
 
 ---
 
-## ✨ Le style Unwind AI
+## Limites
 
-Le générateur reproduit la structure qui a fait de *The Unwind AI* l'une des newsletters techniques les plus marquantes :
+- L'agent vocal (`voice_newsletter_agent.py`) ne démarre pas en l'état et n'a pas été relancé : il importe `openai_llm_context`, que Pipecat 1.19.0 ne fournit plus, et la version de Pipecat n'est pas fixée.
+- Un brouillon écrit par un LLM peut inventer des chiffres. La consigne demande de s'en tenir aux sources : vérifiez chaque nombre avant d'envoyer un numéro.
+- La collecte dépend de flux et d'API publics : une source peut ne rien renvoyer un jour donné.
+- Le fournisseur par défaut est OpenAI. Ajoutez `--provider gemini` pour utiliser une clé Gemini.
 
-**Accroche → Problème → Solution → Blueprint → À retenir**, avec des emojis comme marqueurs structurels (🎯 💡 🛠️ 📦) et un ton qui équilibre code exécutable et commentaire incisif. Le guide de style complet se trouve dans [`style.md`](style.md).
+Le guide de style est dans [`style.md`](style.md).
 
 ---
 
@@ -114,4 +108,4 @@ Voir [CONTRIBUTING.md](CONTRIBUTING.md). En résumé : forkez, créez une branch
 
 ## 📄 Licence
 
-[MIT](LICENSE) — © 2026 Zlarex, pour la collaboration VoiceAISpace T-Bot.
+[MIT](LICENSE) · © 2026 Zlarex, pour la collaboration VoiceAISpace T-Bot.

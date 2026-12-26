@@ -434,7 +434,7 @@ def run_quick_test():
         if gemini_key:
             import google.generativeai as genai
             genai.configure(api_key=gemini_key)
-            model = genai.GenerativeModel('gemini-1.5-flash')
+            model = genai.GenerativeModel(os.getenv('GEMINI_MODEL', 'gemini-3.8-flash'))
             response = model.generate_content("Say 'Voice AI test OK' in 3 words")
             print(f"   ✅ Gemini: Connected")
         elif openai_key:

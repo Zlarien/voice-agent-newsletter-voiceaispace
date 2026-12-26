@@ -38,7 +38,7 @@ def test_imports():
             results.append((module_name, False, str(e)))
             print(f"   [FAIL] {module_name}: {e}")
     
-    return all(r[1] for r in results)
+    assert all(r[1] for r in results), results
 
 
 def test_curator():
@@ -82,7 +82,7 @@ def test_curator():
         print(f"   - [{item.relevance_score:.1f}] {item.title[:50]}")
     
     # Should have filtered out the phone news
-    return len(curated) >= 2
+    assert len(curated) == 2
 
 
 def test_alerts():
@@ -117,7 +117,7 @@ def test_alerts():
     for alert in alerts:
         print(f"   - [{alert.priority.value}] {alert.title}")
     
-    return len(alerts) >= 1
+    assert len(alerts) >= 1
 
 
 def test_cache():
@@ -164,7 +164,7 @@ def test_cache():
         # Close connection before cleanup
         del cache
         
-        return added and not added_again
+        assert added and not added_again
         
     finally:
         # Clean up
@@ -181,17 +181,15 @@ def test_newsletter_parser():
     
     from newsletter_parser import load_newsletter_highlights
     
-    try:
-        highlights = load_newsletter_highlights()
-        
-        print(f"   Episode: {highlights.episode}")
-        print(f"   Stories: {len(highlights.main_stories)}")
-        print(f"   Funding: {len(highlights.funding_news)}")
-        
-        return len(highlights.main_stories) > 0
-    except FileNotFoundError:
-        print("   [WARN] No newsletter file found (data/latest_issue.md)")
-        return True  # Not a failure, just no content yet
+    # data/ is git-ignored, so parse the sample issue committed with the repo
+    sample = Path(__file__).parent / "newsletter_12_19_january_2025.md"
+    highlights = load_newsletter_highlights(str(sample))
+    
+    print(f"   Episode: {highlights.episode}")
+    print(f"   Stories: {len(highlights.main_stories)}")
+    print(f"   Funding: {len(highlights.funding_news)}")
+    
+    assert len(highlights.main_stories) > 0
 
 
 def test_manual_content_injection():
@@ -237,15 +235,11 @@ def test_manual_content_injection():
         
         print(f"   Loaded: {len(items)} items")
         
-        if len(items) == 2:
-            print(f"   Item 1: {items[0].title[:40]}...")
-            print(f"   Item 2: {items[1].title[:40]}...")
-            print(f"   Tags: {items[0].tags}")
-            return True
-        else:
-            print(f"   [FAIL] Expected 2 items, got {len(items)}")
-            return False
-            
+        assert len(items) == 2
+        print(f"   Item 1: {items[0].title[:40]}...")
+        print(f"   Item 2: {items[1].title[:40]}...")
+        print(f"   Tags: {items[0].tags}")
+        
     finally:
         os.unlink(temp_path)
 
@@ -272,12 +266,8 @@ def test_keyword_coverage():
     print(f"   Total keywords: {len(keywords)}")
     print(f"   Total companies tracked: {len(companies)}")
     
-    if missing:
-        print(f"   [WARN] Missing keywords: {missing}")
-        return False
-    else:
-        print(f"   All essential keywords present")
-        return True
+    assert not missing, f"Missing keywords: {missing}"
+    print(f"   All essential keywords present")
 
 
 def test_alert_patterns():
@@ -319,7 +309,7 @@ def test_alert_patterns():
     success_rate = sum(results) / len(results)
     print(f"   Detection rate: {success_rate * 100:.0f}%")
     
-    return success_rate >= 0.5  # At least 50% detection
+    assert success_rate >= 0.5  # At least 50% detection
 
 
 def main():
@@ -342,8 +332,8 @@ def main():
     results = []
     for name, test_func in tests:
         try:
-            passed = test_func()
-            results.append((name, passed))
+            test_func()
+            results.append((name, True))
         except Exception as e:
             print(f"   [ERROR] {e}")
             import traceback

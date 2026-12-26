@@ -159,7 +159,6 @@ class SourceAggregator:
                 models = self.hf_api.list_models(
                     filter=tag,
                     sort="lastModified",
-                    direction=-1,
                     limit=limit
                 )
                 

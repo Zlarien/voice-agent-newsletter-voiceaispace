@@ -381,8 +381,8 @@ class NewsletterGenerator:
     LATEST_ISSUE_PATH = OUTPUT_DIR / "latest_issue.md"
     
     # Model configurations
-    GEMINI_MODEL = 'gemini-2.0-flash'  # Free tier, huge context window
-    CLAUDE_MODEL = "claude-sonnet-4-20250514"
+    GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.8-flash')  # Free tier, huge context window
+    CLAUDE_MODEL = "claude-sonnet-5-6"
     OPENAI_MODEL = "gpt-4o-mini"  # Fast, cheap, and effective
     
     def __init__(self, llm_provider: str = "openai", model_name: Optional[str] = None):
@@ -483,11 +483,15 @@ class NewsletterGenerator:
             elif self.llm_provider == "anthropic":
                 response = self.client.messages.create(
                     model=self.model_name,
-                    max_tokens=max_tokens,
+                    max_tokens=max_tokens + 8000,  # thinking tokens count against max_tokens
                     system=system_prompt,
                     messages=[{"role": "user", "content": user_prompt}]
                 )
-                return response.content[0].text
+                # the first block can be a thinking block: keep the text blocks only
+                text = "".join(b.text for b in response.content if b.type == "text")
+                if not text:
+                    raise RuntimeError(f"no text returned (stop_reason: {response.stop_reason})")
+                return text
             
             elif self.llm_provider == "openai":
                 response = self.client.chat.completions.create(
@@ -538,6 +542,13 @@ class NewsletterGenerator:
             length=config.length,
             length_guidance=LENGTH_GUIDANCE.get(config.length, LENGTH_GUIDANCE["medium"]),
             focus_area=f"Focus on: {config.focus_area}" if config.focus_area else ""
+        )
+        
+        # Sources only: the templates ask for funding tables and metrics even when the week has none
+        user_prompt += (
+            "\n\nSOURCES ONLY: every company, amount, metric and quote must appear in the content above. "
+            "Never invent one. If a section (Funding included) has no matching item, leave it out entirely. "
+            "Label every code snippet as a sketch unless the source provides the code."
         )
         
         # Add date/episode override instructions

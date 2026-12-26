@@ -1,117 +1,72 @@
-# Voice AI Newsletter Intelligence System 🎙️
+# Voice AI Newsletter
 
-> 🇫🇷 **Version française disponible → [README.fr.md](README.fr.md)**
+Collects a week of Voice AI news, ranks it by relevance and drafts a newsletter with an LLM, for people who follow voice technology.
 
-A Python system that **aggregates, curates, generates and discusses** Voice AI news — combining an intelligence engine, an LLM-powered newsletter generator (in the *Unwind AI / Shubham Saboo* style), and a real-time **voice agent** built on Pipecat.
+![Streamlit interface after a fetch over the last 3 days: 131 items found, 80 kept, sorted by category with a relevance score](docs/ui.png)
 
----
+[Version française](README.fr.md) · [Configuration and all commands](docs/configuration.md)
 
-## 🤝 About this project
+🇫🇷 Veille Voice AI automatisée : collecte, tri par pertinence, puis brouillon de newsletter écrit par un LLM.
 
-This project was built as a **short collaboration for [VoiceAISpace](https://voiceaispace.com) — the T-Bot project**.
+## Try it
 
-The goal: give the Voice AI Space community a complete pipeline to keep up with the fast-moving Voice AI ecosystem — from automated tech watch to a publish-ready newsletter, with a conversational voice agent that blends **T-Bot's humble, authentic tone** with **Shubham Saboo's technical density**.
-
-> ℹ️ This repository is a deliverable of that collaboration. It is shared for transparency and as a portfolio piece. See the [LICENSE](LICENSE) for usage terms.
-
----
-
-## 🧩 Components
-
-The system forms a single pipeline: **Aggregate → Curate → Generate → Discuss**
-
-| Component | File | Role |
-|-----------|------|------|
-| 🔍 **Intelligence Engine** | `intelligence_engine.py` | Streamlit app that aggregates Voice AI content (ArXiv, Hugging Face, RSS, GitHub…) with relevance scoring |
-| 📝 **Content Generator** | `generator.py` | LLM-powered newsletter writer (Gemini / OpenAI / Claude) following the Unwind AI blueprint |
-| 🛰️ **Tech-Watch Pipeline** | `veille_pipeline.py` | CLI orchestrator: collect → curate → generate in one command |
-| 🤖 **Voice Agent** | `voice_newsletter_agent.py` | Real-time conversational agent that discusses the newsletter (Pipecat + Daily.co + Deepgram + Cartesia) |
-| 🗂️ **Curator** | `curator.py` | Scoring, categorization and deduplication of collected items |
-| 🔔 **Alerts** | `alerts.py` | Breaking-news notifications (Slack / Discord webhook) |
-| ⏰ **Scheduler** | `scheduler.py` | Recurring automated runs |
-
-Supporting modules: `content_cache.py`, `newsletter_parser.py`, `cli_agent.py`, `test_system.py`.
-Style reference: [`style.md`](style.md). Background notes: [`UNWIND_AI_TAKEOVER.md`](UNWIND_AI_TAKEOVER.md), [`VOICE_AGENT_COMPARISON.md`](VOICE_AGENT_COMPARISON.md).
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-- **Python 3.11+**
-- API keys only for the components you intend to run (see table below)
-
-### Installation
+Python 3.11. No API key is needed for the dry run (collect and rank, no writing).
 
 ```bash
-git clone https://github.com/Zlarien/newsletter.git
-cd newsletter
-
+git clone https://github.com/Zlarien/voice-agent-newsletter-voiceaispace.git
+cd voice-agent-newsletter-voiceaispace
 python -m venv venv
-# Windows:  venv\Scripts\activate
-# macOS/Linux:  source venv/bin/activate
-
+venv\Scripts\activate          # Linux, macOS: source venv/bin/activate
 pip install -r requirements.txt
-
-cp .env.example .env   # then edit .env with your own keys
-```
-
-### Run
-
-```bash
-# Generate a newsletter from the last 7 days (tech-watch pipeline)
-python veille_pipeline.py --days 7 --format daily_unwind
-
-# Dry run (no API calls / no LLM cost)
 python veille_pipeline.py --days 7 --dry-run
-
-# Launch the intelligence engine (browser UI)
-streamlit run intelligence_engine.py
-
-# Start the real-time voice agent
-python voice_newsletter_agent.py
-
-# Run the test suite
-python test_system.py
 ```
 
----
+Output on 25 December 2026, Windows (your counts will differ):
 
-## 🔑 Configuration
+```text
+📊 Items collected: 154
+📊 Items curated: 91
+```
 
-All secrets live in a local `.env` file (never committed — see [Security](#-security)). Copy `.env.example` and fill in only what you need:
+Browser interface (the screenshot above): `python -m streamlit run intelligence_engine.py`, then "Fetch Content".
 
-| Component | Required keys |
-|-----------|---------------|
-| Newsletter generation | `GEMINI_API_KEY` *(free tier, recommended)* or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` |
-| Voice agent | `DAILY_API_KEY`, `DAILY_ROOM_URL`, `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY` |
-| Intelligence engine | None required (public APIs / RSS); `GITHUB_TOKEN` raises rate limits |
-| Alerts (optional) | `ALERT_WEBHOOK_URL` |
+To write an issue, copy `.env.example` to `.env`, add a key, then run `python veille_pipeline.py --days 7 --provider gemini`. The result goes to `data/latest_issue.md`.
 
----
+## How it works
 
-## ✨ The Unwind AI style
+```mermaid
+flowchart LR
+  A[RSS, arXiv, Hugging Face, GitHub] --> B[veille_pipeline.py]
+  M[Manual JSON] --> B
+  B --> C[curator.py: score and deduplicate]
+  C --> D[generator.py: Gemini, OpenAI or Claude]
+  S[style.md] -.-> D
+  D --> E[data/latest_issue.md]
+  C --> U[intelligence_engine.py: Streamlit]
+```
 
-The generator reproduces the structure that made *The Unwind AI* one of the most impactful technical newsletters:
+Read these first: [`veille_pipeline.py`](veille_pipeline.py) (the whole run), [`curator.py`](curator.py) (scoring), [`generator.py`](generator.py) (prompts, providers, output formats).
 
-**Hook → Problem → Solution → Blueprint → Takeaway**, using emojis as structural markers (🎯 💡 🛠️ 📦) and a tone balancing runnable code with sharp commentary. The full style guide lives in [`style.md`](style.md).
+## Tests
 
----
+```text
+$ pytest -q -p no:warnings
+8 passed
+```
 
-## 🔒 Security
+They call no LLM. The first import of the LLM libraries took close to 3 minutes on the Windows laptop used for this run.
 
-- **Never commit your `.env`.** It is already in `.gitignore`. The repository only ships `.env.example` with placeholder values.
-- If a key is ever exposed, **rotate it** immediately on the provider's dashboard.
-- Virtual environments (`venv/`, `venv_*/`) and generated outputs (`output_*.md`, `data/`) are git-ignored and must not be pushed.
+## Limits
 
----
+- The voice agent (`voice_newsletter_agent.py`) was not restarted. It imports `openai_llm_context`, which Pipecat 1.19.0 no longer ships, and the Pipecat version is not pinned.
+- An LLM draft can invent figures. The prompt asks for sources only, so check every number before sending an issue.
+- Collection relies on public feeds and APIs: a source can return nothing on a given day.
+- The default provider is OpenAI. Pass `--provider gemini` to use a Gemini key.
 
-## 🤲 Contributing
+## Context
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). In short: fork, branch, follow the style guide, add tests, open a PR.
+Built from January to June 2026 during a short collaboration with [Voice AI Space](https://voiceaispace.com). Restarted on 24 December 2026: 168 items read, 109 kept, 1 issue written. Much of the code was written with a coding agent.
 
----
+## License
 
-## 📄 License
-
-[MIT](LICENSE) — © 2026 Zlarex, for the VoiceAISpace T-Bot collaboration.
+[MIT](LICENSE)

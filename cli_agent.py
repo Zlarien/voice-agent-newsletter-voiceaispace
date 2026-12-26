@@ -137,8 +137,8 @@ class CLIAgent:
                 import google.generativeai as genai
                 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
                 # Use gemini-2.0-flash (current free model)
-                self.llm_client = genai.GenerativeModel('gemini-2.0-flash')
-                print(f"✅ Using Google Gemini 2.0 Flash")
+                self.llm_client = genai.GenerativeModel(os.getenv('GEMINI_MODEL', 'gemini-3.8-flash'))
+                print(f"✅ Using {self.llm_client.model_name}")
             elif self.llm_provider == "anthropic":
                 from anthropic import Anthropic
                 self.llm_client = Anthropic()
@@ -193,12 +193,12 @@ class CLIAgent:
             
             elif self.llm_provider == "anthropic":
                 response = self.llm_client.messages.create(
-                    model="claude-3-5-sonnet-20241022",
-                    max_tokens=300,
+                    model="claude-sonnet-5-6",
+                    max_tokens=4000,  # thinking tokens count against max_tokens
                     system=self.context or "",
-                    messages=messages[1:] + [{"role": "user", "content": user_message}]
+                    messages=self.conversation_history + [{"role": "user", "content": user_message}]
                 )
-                return response.content[0].text
+                return "".join(b.text for b in response.content if b.type == "text")
                 
         except Exception as e:
             error_str = str(e)

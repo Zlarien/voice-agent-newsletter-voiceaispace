@@ -256,7 +256,6 @@ def collect_content(days_back: int = 7, include_github: bool = True) -> List:
                 models = hf_api.list_models(
                     filter=tag,
                     sort="lastModified",
-                    direction=-1,
                     limit=20
                 )
                 
